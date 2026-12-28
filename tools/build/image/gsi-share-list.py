@@ -100,16 +100,16 @@ def share_list(aosp, product_out, db, apex_listing, image_listing, prebuilt_tabl
             picked.setdefault((r[0], r[1]), (r, "apex " + apex_files[base]))
     queue = list(picked.values())
     while queue:
-        r, why = queue.pop()
+        r, reason = queue.pop()
         for dep in ((r[6] or "") + " " + (r[7] or "")).split():
             for d in by_name.get(dep, []):
                 if d[3].startswith("android") and (dep, d[1]) not in picked:
-                    picked[(dep, d[1])] = (d, "static dep of %s (%s)" % (r[0], why))
+                    picked[(dep, d[1])] = (d, "static dep of %s (%s)" % (r[0], reason))
                     queue.append(picked[(dep, d[1])])
 
     out = set()
     problems = []
-    for (name, package), (r, why) in picked.items():
+    for (name, package), (r, reason) in picked.items():
         kinds = nearest(package, kinds_by_package) or set()
         if not any(GPL_KIND.search(k) for k in kinds):
             continue
@@ -123,7 +123,7 @@ def share_list(aosp, product_out, db, apex_listing, image_listing, prebuilt_tabl
             elif verdict != "not-gpl":
                 problems.append("unreviewed prebuilt %s %s" % (project, name))
         else:
-            out.add("%s,module:%s %s" % (project, name, why))
+            out.add("%s,module:%s %s" % (project, name, reason))
     for match, (verdict, note) in table.items():
         if verdict == "gpl" and match in apex_paths:
             out.add("UPSTREAM,%s %s" % (match, note))

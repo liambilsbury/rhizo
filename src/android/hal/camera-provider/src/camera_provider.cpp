@@ -122,7 +122,7 @@ class CameraProvider : public BnCameraProvider {
     std::lock_guard<std::mutex> lk(mu_);
     for (const RegistryChange& c : registry_.apply(cameras)) {
       if (!c.added) {
-        klogf("camera %s NOT_PRESENT (%s)", c.id.c_str(), c.why);
+        klogf("camera %s NOT_PRESENT (%s)", c.id.c_str(), c.reason);
         auto it = contexts_.find(c.id);
         if (it != contexts_.end()) {
           it->second->present = false;

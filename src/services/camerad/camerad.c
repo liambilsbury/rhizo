@@ -1630,32 +1630,32 @@ static void on_process(void *data)
     }
     uint8_t *out = MSG_PAYLOAD(m) + sizeof(struct rhizo_camera_frame);
     const struct spa_data *d = &b->buffer->datas[0];
-    const char *why = NULL;
+    const char *reason = NULL;
     if (d->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED) {
-        why = "SPA_CHUNK_FLAG_CORRUPTED";
+        reason = "SPA_CHUNK_FLAG_CORRUPTED";
     } else if (f->kind == MJPEG) {
         if (d->data == NULL || d->chunk->offset > d->maxsize) {
-            why = "unmapped or out-of-bounds MJPEG buffer";
+            reason = "unmapped or out-of-bounds MJPEG buffer";
         } else {
             size_t avail = d->maxsize - d->chunk->offset, size = d->chunk->size < avail ? d->chunk->size : avail;
             const char *err = NULL;
             if (mjpeg_decode(s->mjpeg, (const uint8_t *)d->data + d->chunk->offset, size, w, h, out, &err) != 0) {
-                why = err;
+                reason = err;
             }
         }
     } else {
         struct plane_view planes[3];
         if (map_planes(b->buffer, f, w, h, planes) < 0) {
-            why = "map_planes failed";
+            reason = "map_planes failed";
         } else {
             convert_frame(f, planes, w, h, s->full_range, out);
         }
     }
-    if (why != NULL) {
+    if (reason != NULL) {
         if (s->unreadable++ == 0) {
             fprintf(stderr, "[camerad] client %d stream %u unreadable %s frame (%s) datas=%u type=%u offset=%u "
                             "size=%u stride=%d maxsize=%u %ux%u\n", s->owner->id,
-                    s->stream_id, f->name, why, b->buffer->n_datas, d->type, d->chunk->offset, d->chunk->size,
+                    s->stream_id, f->name, reason, b->buffer->n_datas, d->type, d->chunk->offset, d->chunk->size,
                     d->chunk->stride, d->maxsize, w, h);
         }
         free(m);
@@ -1957,18 +1957,18 @@ static void answer_hello(struct client *c)
 }
 
 // check a message header, or return -1
-static int header_ok(const struct rhizo_camera_msg_header *h, const char **why)
+static int header_ok(const struct rhizo_camera_msg_header *h, const char **reason)
 {
     if (h->magic != RHIZO_CAMERA_MAGIC) {
-        *why = "invalid magic";
+        *reason = "invalid magic";
         return -1;
     }
     if (h->type != RHIZO_CAMERA_HELLO && h->type != RHIZO_CAMERA_OPEN && h->type != RHIZO_CAMERA_CLOSE) {
-        *why = "unknown message type";
+        *reason = "unknown message type";
         return -1;
     }
     if (h->length > CLIENT_PAYLOAD_MAX) {
-        *why = "message too long";
+        *reason = "message too long";
         return -1;
     }
     return 0;
@@ -2044,10 +2044,10 @@ static int client_read(struct client *c)
         }
         c->inlen += (size_t)got;
         if (c->inlen == HDR_LEN) {
-            const char *why = NULL;
+            const char *reason = NULL;
             memcpy(&c->hdr, c->in, HDR_LEN);
-            if (header_ok(&c->hdr, &why) != 0) {
-                fprintf(stderr, "[camerad] client %d %s magic=0x%08x type=%u length=%u\n", c->id, why,
+            if (header_ok(&c->hdr, &reason) != 0) {
+                fprintf(stderr, "[camerad] client %d %s magic=0x%08x type=%u length=%u\n", c->id, reason,
                         c->hdr.magic, c->hdr.type, c->hdr.length);
                 return -1;
             }
@@ -2064,7 +2064,7 @@ static int client_read(struct client *c)
 }
 
 // destroy the client streams, free the client queue and close the client socket
-static void drop_client(struct client *c, const char *why)
+static void drop_client(struct client *c, const char *reason)
 {
     if (c->fd < 0) {
         return;
@@ -2093,7 +2093,7 @@ static void drop_client(struct client *c, const char *why)
     pthread_mutex_unlock(&g_qlock);
     close(c->fd);
     c->fd = -1;
-    fprintf(stderr, "[camerad] client %d %s\n", c->id, why);
+    fprintf(stderr, "[camerad] client %d %s\n", c->id, reason);
 }
 
 // return whether path is strictly below a sandbox root or under g_peer_cgroup
@@ -2103,14 +2103,14 @@ static int cgroup_allowed(const char *path)
 }
 
 // log a refused connection if REFUSAL_LOG_MS passed since the last refusal line
-static void log_refusal(const char *why)
+static void log_refusal(const char *reason)
 {
     int64_t now = mono_ms();
     if (g_refusal_logged_ms != 0 && now - g_refusal_logged_ms < REFUSAL_LOG_MS) {
         g_refusals_unlogged++;
         return;
     }
-    fprintf(stderr, "[camerad] refused a connection from %s", why);
+    fprintf(stderr, "[camerad] refused a connection from %s", reason);
     if (g_refusals_unlogged > 0) {
         fprintf(stderr, " unlogged_refusals=%lu", g_refusals_unlogged);
     }
@@ -2126,9 +2126,9 @@ static void accept_client(int listen_fd)
     if (fd < 0) {
         return;
     }
-    char why[PATH_MAX + 160];
-    if (!rhizo_peer_allowed(fd, g_peer_uid, g_peer_cgroup, why, sizeof(why))) {
-        log_refusal(why);
+    char reason[PATH_MAX + 160];
+    if (!rhizo_peer_allowed(fd, g_peer_uid, g_peer_cgroup, reason, sizeof(reason))) {
+        log_refusal(reason);
         close(fd);
         return;
     }
@@ -2704,19 +2704,19 @@ static void selftest_rates(void)
 // test header_ok and facing_of
 static void selftest_headers(void)
 {
-    const char *why = NULL;
+    const char *reason = NULL;
     struct rhizo_camera_msg_header h = {RHIZO_CAMERA_MAGIC, RHIZO_CAMERA_OPEN, sizeof(struct rhizo_camera_open), 0};
-    expect(header_ok(&h, &why) == 0, "header_ok(RHIZO_CAMERA_OPEN) == 0");
+    expect(header_ok(&h, &reason) == 0, "header_ok(RHIZO_CAMERA_OPEN) == 0");
     h.magic = 0x12345678;
-    expect(header_ok(&h, &why) < 0 && strcmp(why, "invalid magic") == 0,
-           "header_ok(magic 0x12345678) < 0 && why == \"invalid magic\"");
+    expect(header_ok(&h, &reason) < 0 && strcmp(reason, "invalid magic") == 0,
+           "header_ok(magic 0x12345678) < 0 && reason == \"invalid magic\"");
     h.magic = RHIZO_CAMERA_MAGIC;
     h.type = RHIZO_CAMERA_FRAME;
-    expect(header_ok(&h, &why) < 0, "header_ok(RHIZO_CAMERA_FRAME) < 0");
+    expect(header_ok(&h, &reason) < 0, "header_ok(RHIZO_CAMERA_FRAME) < 0");
     h.type = RHIZO_CAMERA_HELLO;
     h.length = CLIENT_PAYLOAD_MAX + 1;
-    expect(header_ok(&h, &why) < 0 && strcmp(why, "message too long") == 0,
-           "header_ok(length CLIENT_PAYLOAD_MAX + 1) < 0 && why == \"message too long\"");
+    expect(header_ok(&h, &reason) < 0 && strcmp(reason, "message too long") == 0,
+           "header_ok(length CLIENT_PAYLOAD_MAX + 1) < 0 && reason == \"message too long\"");
     expect(facing_of("front", NULL) == RHIZO_CAMERA_FACING_FRONT && facing_of("back", NULL) == RHIZO_CAMERA_FACING_BACK &&
                facing_of("external", NULL) == RHIZO_CAMERA_FACING_EXTERNAL &&
                facing_of(NULL, "/dev/video0/../../etc") == RHIZO_CAMERA_FACING_EXTERNAL,

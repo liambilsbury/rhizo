@@ -140,7 +140,7 @@ inline void TakeFlag(const std::map<std::string, std::string>& kv, const char* k
 }
 
 // parse host-battery text into a Reading
-inline Verdict Parse(const std::string& text, Reading* out, std::string* why) {
+inline Verdict Parse(const std::string& text, Reading* out, std::string* reason) {
   std::map<std::string, std::string> kv;
   size_t start = 0;
   size_t after_end = std::string::npos;
@@ -158,25 +158,25 @@ inline Verdict Parse(const std::string& text, Reading* out, std::string* why) {
     kv[line.substr(0, eq)] = line.substr(eq + 1);
   }
   if (after_end == std::string::npos) {
-    *why = "no end=1 line";
+    *reason = "no end=1 line";
     return Verdict::kTorn;
   }
   if (after_end != text.size()) {
-    *why = "content after end=1";
+    *reason = "content after end=1";
     return Verdict::kTorn;
   }
   auto version = kv.find("version");
   if (version == kv.end()) {
-    *why = "no version line";
+    *reason = "no version line";
     return Verdict::kNoBattery;
   }
   if (version->second != "1") {
-    *why = "version " + version->second.substr(0, 16) + " is not 1";
+    *reason = "version " + version->second.substr(0, 16) + " is not 1";
     return Verdict::kNoBattery;
   }
   auto present = kv.find("present");
   if (present == kv.end() || (present->second != "0" && present->second != "1")) {
-    *why = "no present=0 or present=1 line";
+    *reason = "no present=0 or present=1 line";
     return Verdict::kNoBattery;
   }
   *out = Reading();
@@ -184,7 +184,7 @@ inline Verdict Parse(const std::string& text, Reading* out, std::string* why) {
   auto level = kv.find("level");
   int64_t lv = 0;
   if (level == kv.end() || !ParseInt(level->second, 0, 100, &lv)) {
-    *why = "present=1 with no level 0-100";
+    *reason = "present=1 with no level 0-100";
     return Verdict::kNoBattery;
   }
   out->present = true;
@@ -212,19 +212,19 @@ inline Verdict Parse(const std::string& text, Reading* out, std::string* why) {
   TakeFlag(kv, "wireless_online", &out->wirelessOnline, &bad);
   TakeInt(kv, "max_charging_current_ua", kInt32Min, kInt32Max, &out->maxChargingCurrentUa, &bad);
   TakeInt(kv, "max_charging_voltage_uv", kInt32Min, kInt32Max, &out->maxChargingVoltageUv, &bad);
-  if (!bad.empty()) *why = "invalid " + bad;
+  if (!bad.empty()) *reason = "invalid " + bad;
   return Verdict::kReading;
 }
 
 // read a file under a shared lock with retries
-inline Read ReadLocked(const char* path, int retries, int retry_ms, std::string* text, std::string* why) {
+inline Read ReadLocked(const char* path, int retries, int retry_ms, std::string* text, std::string* reason) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   if (fd < 0) {
     if (errno == ENOENT) {
-      *why = "absent";
+      *reason = "absent";
       return Read::kAbsent;
     }
-    *why = "unreadable (open errno=" + std::to_string(errno) + ")";
+    *reason = "unreadable (open errno=" + std::to_string(errno) + ")";
     return Read::kUnreadable;
   }
   int tries = 0;
@@ -235,7 +235,7 @@ inline Read ReadLocked(const char* path, int retries, int retry_ms, std::string*
       usleep(static_cast<useconds_t>(retry_ms) * 1000);
       continue;
     }
-    *why = errno == EWOULDBLOCK ? "still locked after " + std::to_string(retries) + " retries"
+    *reason = errno == EWOULDBLOCK ? "still locked after " + std::to_string(retries) + " retries"
                                 : "unreadable (flock errno=" + std::to_string(errno) + ")";
     close(fd);
     return Read::kUnreadable;
@@ -253,11 +253,11 @@ inline Read ReadLocked(const char* path, int retries, int retry_ms, std::string*
   flock(fd, LOCK_UN);
   close(fd);
   if (err != 0) {
-    *why = "unreadable (read errno=" + std::to_string(err) + ")";
+    *reason = "unreadable (read errno=" + std::to_string(err) + ")";
     return Read::kUnreadable;
   }
   if (len > kMaxFileBytes) {
-    *why = "larger than " + std::to_string(kMaxFileBytes) + " bytes";
+    *reason = "larger than " + std::to_string(kMaxFileBytes) + " bytes";
     return Read::kUnreadable;
   }
   text->assign(buf, len);
@@ -376,31 +376,31 @@ class Source {
   // return the parsed, last complete or empty Reading
   Reading read() {
     Reading r;
-    std::string text, why;
-    Read got = ReadLocked(path_.c_str(), retries_, retry_ms_, &text, &why);
-    Verdict verdict = got == Read::kText ? Parse(text, &r, &why) : Verdict::kNoBattery;
+    std::string text, reason;
+    Read got = ReadLocked(path_.c_str(), retries_, retry_ms_, &text, &reason);
+    Verdict verdict = got == Read::kText ? Parse(text, &r, &reason) : Verdict::kNoBattery;
     std::lock_guard<std::mutex> lg(mutex_);
     if (got == Read::kUnreadable || verdict == Verdict::kTorn) {
       r = have_last_ ? last_ : Reading();
-      note(why + (have_last_ ? " have_last=1" : " have_last=0"));
+      note(reason + (have_last_ ? " have_last=1" : " have_last=0"));
     } else if (verdict == Verdict::kNoBattery) {
       r = Reading();
       have_last_ = false;
-      note(why + " have_last=0");
+      note(reason + " have_last=0");
     } else {
       last_ = r;
       have_last_ = true;
-      note(why);
+      note(reason);
     }
     return r;
   }
 
  private:
-  // log why when why differs from logged_
-  void note(const std::string& why) {
-    if (why == logged_) return;
-    std::string line = why.empty() ? "host-battery parsed as v1" : "host-battery " + why;
-    logged_ = why;
+  // log reason when reason differs from logged_
+  void note(const std::string& reason) {
+    if (reason == logged_) return;
+    std::string line = reason.empty() ? "host-battery parsed as v1" : "host-battery " + reason;
+    logged_ = reason;
     log_(line.c_str());
   }
 

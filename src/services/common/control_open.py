@@ -15,9 +15,9 @@ READ_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC
 _refusals = {}
 
 
-def refuse(why):
-    """return OSError(EPERM, why)"""
-    return OSError(errno.EPERM, why)
+def refuse(reason):
+    """return OSError(EPERM, reason)"""
+    return OSError(errno.EPERM, reason)
 
 
 def openat2_beneath(dirfd, relpath, flags):

@@ -380,12 +380,12 @@ public class BridgeService extends Service {
     }
 
     // show a toast for a failed link open
-    private void showOpenFailed(final String uri, final String why) {
-        Logs.i("RHIZO_LINK_FAILED uri=" + uri + " why=" + why);
+    private void showOpenFailed(final String uri, final String reason) {
+        Logs.i("RHIZO_LINK_FAILED uri=" + uri + " why=" + reason);
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                Toast.makeText(BridgeService.this, "Failed to open the link on the desktop (" + why + ")",
+                Toast.makeText(BridgeService.this, "Failed to open the link on the desktop (" + reason + ")",
                         Toast.LENGTH_LONG).show();
             }
         });

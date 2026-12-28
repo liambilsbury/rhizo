@@ -124,16 +124,16 @@ all_tokens
 if [[ "$MODE" == show ]]; then
   if (( LSM_FROM_HOST_LINE )); then
     rc=0; show_kind=$(bootloader_kind 2>&1) || rc=$?
-    why=$show_kind
-    (( rc != 0 )) || { why=$(bl_host_lines "$show_kind" 2>&1 >/dev/null) || rc=$?; }
+    reason=$show_kind
+    (( rc != 0 )) || { reason=$(bl_host_lines "$show_kind" 2>&1 >/dev/null) || rc=$?; }
     if (( rc == 0 )); then
       host_lsm=$(host_line_lsm "$show_kind") \
         || die "failed to read the host cmdline settings for $show_kind"
       if [[ -n "$host_lsm" ]]; then LSM_TOKENS=$host_lsm; all_tokens; fi
     elif (( rc == 2 )); then
-      echo "[$PROG] failed to read the host bootloader lines, LSM token from $CMDLINE_FILE (${why//$'\n'/; })" >&2
+      echo "[$PROG] failed to read the host bootloader lines, LSM token from $CMDLINE_FILE (${reason//$'\n'/; })" >&2
     else
-      echo "[$PROG] LSM token from $CMDLINE_FILE (${why//$'\n'/; })" >&2
+      echo "[$PROG] LSM token from $CMDLINE_FILE (${reason//$'\n'/; })" >&2
     fi
   fi
   echo "$ALL_TOKENS"
@@ -208,9 +208,9 @@ if [[ "$MODE" == verify && "$SELINUX_MODE" == namespace ]]; then
     || die "the default boot entry is '${default_entry:-the first entry}', not the Rhizo kernel"
   log "default_entry=$default_entry"
   running_out=$("$SELINUX_MODE_HELPER" "${SELINUX_MODE_ENV[@]}" --mode-and-why) || die "$SELINUX_MODE_HELPER --mode-and-why failed"
-  IFS=$'\t' read -r running_mode running_why <<<"$running_out"
+  IFS=$'\t' read -r running_mode running_reason <<<"$running_out"
   [[ "$running_mode" == namespace ]] \
-    || die "selinux mode is $running_mode, expected namespace (${running_why:-$SELINUX_MODE_HELPER printed no reason})"
+    || die "selinux mode is $running_mode, expected namespace (${running_reason:-$SELINUX_MODE_HELPER printed no reason})"
   log "selinux_mode=namespace"
   verify_swap
   verified="the default boot entry is the Rhizo kernel and the selinux mode is namespace"
@@ -234,11 +234,11 @@ if [[ "$MODE" == verify ]]; then
        && rtok=$(rhizo_lsm_before_last "$cmdline"); then
       { IFS= read -r what; IFS= read -r fix; } <<<"$(bl_lsm_fault "${last#lsm=}")"
       if [[ "$rtok" == security=* ]]; then
-        why="$CMDLINE_FILE has $last with rhizo's $rtok, $last"
+        reason="$CMDLINE_FILE has $last with rhizo's $rtok, $last"
       else
-        why="$CMDLINE_FILE has $last after rhizo's $rtok, $last"
+        reason="$CMDLINE_FILE has $last after rhizo's $rtok, $last"
       fi
-      die "$head, $why $what, $fix"
+      die "$head, $reason $what, $fix"
     fi
     [[ ",$active," != *",selinux,"* ]] \
       || die "$head"
@@ -591,31 +591,31 @@ if [[ -n "$missing$lost" ]]; then
   if [[ -n "$missing" && ( "$BL_KIND" == limine || "$BL_KIND" == sdboot ) ]]; then
     lacking=$(bootloader_missing_entries "$BL_KIND" "$ALL_TOKENS") \
       || regen_failed "failed to read $GRUBCFG"
-    why="after $REGEN" sep=""
-    while IFS=$'\t' read -r where toks; do why+="$sep $where has no$toks" sep=" and"; done <<<"$lacking"
-    [[ -z "$lost" ]] || why+=" and $GRUBCFG lost$lost"
+    reason="after $REGEN" sep=""
+    while IFS=$'\t' read -r where toks; do reason+="$sep $where has no$toks" sep=" and"; done <<<"$lacking"
+    [[ -z "$lost" ]] || reason+=" and $GRUBCFG lost$lost"
   else
-    why="after $REGEN $GRUBCFG"
-    [[ -z "$missing" ]] || why+=" has no$missing"
-    [[ -z "$lost" ]] || why+="${missing:+ and} lost$lost"
+    reason="after $REGEN $GRUBCFG"
+    [[ -z "$missing" ]] || reason+=" has no$missing"
+    [[ -z "$lost" ]] || reason+="${missing:+ and} lost$lost"
   fi
-  regen_failed "$why"
+  regen_failed "$reason"
 fi
 # print the override reason for each token
-overridden_why() {
+overridden_reason() {
   local rtok eff src out="" sep=""
   while read -r rtok eff; do
     if ! src=$(bootloader_token_source "$BL_KIND" "$eff" 2>&1); then src="an unreadable file ($src)"
     elif [[ -z "$src" ]]; then src="the host configuration"
     else src=${src//$'\n'/ and }; fi
-    out+="$sep $(bl_override_why "$rtok" "$eff" "$src")"
+    out+="$sep $(bl_override_reason "$rtok" "$eff" "$src")"
     sep=" and"
   done <<<"$1"
   echo "$out"
 }
 if judges_overrides; then
   overridden=$(bootloader_overridden "$BL_KIND" "$ALL_TOKENS") || regen_failed "failed to read $GRUBCFG"
-  [[ -z "$overridden" ]] || regen_failed "after $REGEN$(overridden_why "$overridden")"
+  [[ -z "$overridden" ]] || regen_failed "after $REGEN$(overridden_reason "$overridden")"
 fi
 log "$GRUBCFG contains all $(echo "$ALL_TOKENS" | wc -w) tokens"
 

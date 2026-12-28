@@ -72,31 +72,31 @@ bl_unreadable() {
 
 # print the limine.conf path
 bl_limine_conf() {
-  local c why out esp
+  local c reason out esp
   local -a files=()
   out=$(bl_limine_tool_confs) || return 2
   [[ -z "$out" ]] || mapfile -t files <<<"$out"
   for c in "${files[@]}"; do
-    if why=$(bl_unreadable "$c"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$c"); then echo "$reason" >&2; return 2; fi
   done
   esp=$(bl_setting ESP_PATH "" kv "${files[@]}") || return 2
   if [[ -n "$esp" ]]; then
     c="$RHIZO_BL_ROOT${esp%/}/limine.conf"
     if [[ -f "$c" ]]; then echo "$c"; return 0; fi
-    if why=$(bl_unreadable "$c"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$c"); then echo "$reason" >&2; return 2; fi
     echo "limine-entry-tool ESP_PATH is $esp, no $c" >&2
     return 2
   fi
   for c in "${BL_LIMINE_CONFS[@]}"; do
     if [[ -f "$c" ]]; then echo "$c"; return 0; fi
-    if why=$(bl_unreadable "$c"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$c"); then echo "$reason" >&2; return 2; fi
   done
   return 1
 }
 
 # print the bootloader kind of the host
 bootloader_kind() {
-  local flavor why rc blocked="" untooled="" found=()
+  local flavor reason rc blocked="" untooled="" found=()
   if [[ -n "${RHIZO_BOOTLOADER:-}" ]]; then
     [[ " $BL_KINDS " == *" $RHIZO_BOOTLOADER "* ]] || { echo "RHIZO_BOOTLOADER is '$RHIZO_BOOTLOADER', not one of $BL_KINDS" >&2; return 1; }
     echo "$RHIZO_BOOTLOADER"; return 0
@@ -105,7 +105,7 @@ bootloader_kind() {
   case "$flavor" in
     ubuntu)
       if [[ ! -f "$BL_GRUB_DEFAULT" ]]; then
-        if why=$(bl_unreadable "$BL_GRUB_DEFAULT"); then echo "$why" >&2; return 2; fi
+        if reason=$(bl_unreadable "$BL_GRUB_DEFAULT"); then echo "$reason" >&2; return 2; fi
         echo "no $BL_GRUB_DEFAULT" >&2
         return 1
       fi
@@ -117,23 +117,23 @@ bootloader_kind() {
   esac
   if bootloader_regen_installed limine; then
     if [[ -f "$BL_LIMINE_DEFAULT" ]]; then
-      rc=0; why=$(bl_limine_conf 2>&1 >/dev/null) || rc=$?
-      case $rc in 0) found+=(limine) ;; 2) blocked=$why ;; esac
-    elif why=$(bl_unreadable "$BL_LIMINE_DEFAULT"); then blocked=$why; fi
+      rc=0; reason=$(bl_limine_conf 2>&1 >/dev/null) || rc=$?
+      case $rc in 0) found+=(limine) ;; 2) blocked=$reason ;; esac
+    elif reason=$(bl_unreadable "$BL_LIMINE_DEFAULT"); then blocked=$reason; fi
   elif [[ -f "$BL_LIMINE_DEFAULT" ]]; then untooled+="; $BL_LIMINE_DEFAULT exists without limine-update"
   fi
   if bootloader_regen_installed sdboot; then
     if [[ ! -f "$BL_SDBOOT_CONF" ]]; then
-      if why=$(bl_unreadable "$BL_SDBOOT_CONF"); then blocked=$why; fi
+      if reason=$(bl_unreadable "$BL_SDBOOT_CONF"); then blocked=$reason; fi
     elif [[ -d "$BL_SDBOOT_ENTRIES" ]]; then found+=(sdboot)
-    elif why=$(bl_unreadable "$BL_SDBOOT_ENTRIES"); then blocked=$why; fi
+    elif reason=$(bl_unreadable "$BL_SDBOOT_ENTRIES"); then blocked=$reason; fi
   elif [[ -f "$BL_SDBOOT_CONF" ]]; then untooled+="; $BL_SDBOOT_CONF exists without sdboot-manage"
   fi
   if bootloader_regen_installed grub-inline; then
     if [[ ! -f "$BL_GRUB_DEFAULT" ]]; then
-      if why=$(bl_unreadable "$BL_GRUB_DEFAULT"); then blocked=$why; fi
+      if reason=$(bl_unreadable "$BL_GRUB_DEFAULT"); then blocked=$reason; fi
     elif [[ -f "$BL_GRUB_CFG" ]]; then found+=(grub-inline)
-    elif why=$(bl_unreadable "$BL_GRUB_CFG"); then blocked=$why; fi
+    elif reason=$(bl_unreadable "$BL_GRUB_CFG"); then blocked=$reason; fi
   elif [[ -f "$BL_GRUB_DEFAULT" ]]; then untooled+="; $BL_GRUB_DEFAULT exists without grub-mkconfig"
   fi
   if (( ${#found[@]} == 1 )); then echo "${found[0]}"; return 0; fi
@@ -146,7 +146,7 @@ bootloader_kind() {
     echo "rEFInd $BL_REFIND_CONF is unsupported" >&2
     return 1
   fi
-  if why=$(bl_unreadable "$BL_REFIND_CONF"); then echo "$why" >&2; return 2; fi
+  if reason=$(bl_unreadable "$BL_REFIND_CONF"); then echo "$reason" >&2; return 2; fi
   if [[ -n "$untooled" ]]; then
     echo "${untooled#; } in $(bl_system_dirs ', ')" >&2
     return 1
@@ -416,7 +416,7 @@ EOF
 
 # validate a kernel command line token string
 bl_tokens_ok() {
-  local - LC_ALL=C tok why any=0
+  local - LC_ALL=C tok reason any=0
   set -f
   for tok in $1; do
     [[ "$tok" =~ ^[A-Za-z0-9_.,=:/+@-]+$ ]] || { echo "token '$tok' has a character outside [A-Za-z0-9_.,=:/+@-]" >&2; return 1; }
@@ -424,14 +424,14 @@ bl_tokens_ok() {
   done
   (( any )) || { echo "no tokens given" >&2; return 1; }
   case "$1" in
-    " "*)     why="a leading space" ;;
-    *" ")     why="a trailing space" ;;
-    *$'\t'*)  why="a tab" ;;
-    *$'\n'*)  why="a newline" ;;
-    *"  "*)   why="a double space" ;;
+    " "*)     reason="a leading space" ;;
+    *" ")     reason="a trailing space" ;;
+    *$'\t'*)  reason="a tab" ;;
+    *$'\n'*)  reason="a newline" ;;
+    *"  "*)   reason="a double space" ;;
     *)        return 0 ;;
   esac
-  echo "the token string has $why" >&2
+  echo "the token string has $reason" >&2
   return 1
 }
 
@@ -540,14 +540,14 @@ bootloader_config_current() {
 
 # return whether a kind's file has the rhizo tokens
 bootloader_present() {
-  local file why rc=0
+  local file reason rc=0
   file=$(bootloader_config_file "$1") || return 1
   if [[ "$1" == grub-dropin ]]; then
     [[ ! -e "$file" ]] || return 0
-    if why=$(bl_unreadable "$file"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$file"); then echo "$reason" >&2; return 2; fi
     return 1
   fi
-  if why=$(bl_unreadable "$file"); then echo "$why" >&2; return 2; fi
+  if reason=$(bl_unreadable "$file"); then echo "$reason" >&2; return 2; fi
   [[ -f "$file" ]] || return 1
   bl_block_has "$file" || rc=$?
   case $rc in
@@ -576,10 +576,10 @@ BL_LIMINE_TOOL_MARK="### This kernel entry is auto-generated by limine-entry-too
 
 # print the existing files among the paths
 bl_conf_files() {
-  local p f why
+  local p f reason
   for p; do
     if [[ "$p" == */ ]]; then
-      if why=$(bl_unreadable "${p%/}"); then echo "$why" >&2; return 2; fi
+      if reason=$(bl_unreadable "${p%/}"); then echo "$reason" >&2; return 2; fi
       for f in "$p"*.conf; do [[ ! -f "$f" ]] || echo "$f"; done
     elif [[ -e "$p" ]]; then
       echo "$p"
@@ -827,11 +827,11 @@ bl_limine_entries() {
 
 # print the cmdline of each next-boot entry
 bl_next_entries() {
-  local f k opts line why rc=0 mid="" tname pname out
+  local f k opts line reason rc=0 mid="" tname pname out
   local -a files=()
   case "$1" in
     grub-dropin|grub-inline)
-      if why=$(bl_unreadable "$BL_GRUB_CFG"); then echo "$why" >&2; return 2; fi
+      if reason=$(bl_unreadable "$BL_GRUB_CFG"); then echo "$reason" >&2; return 2; fi
       if [[ -f "$BL_GRUB_CFG" ]]; then
         awk -v w="$BL_GRUB_CFG" '
           $1 == "###" && $2 == "BEGIN" { sec = ($3 ~ /^\/etc\/grub\.d\/10_linux/); if (sec) marked = 1; next }
@@ -848,8 +848,8 @@ bl_next_entries() {
       f=$(bl_limine_conf) || rc=$?
       (( rc != 2 )) || return 2
       (( rc == 0 )) || return 0
-      if why=$(bl_unreadable "$f"); then echo "$why" >&2; return 2; fi
-      if why=$(bl_unreadable "$RHIZO_BL_ROOT/etc/machine-id"); then echo "$why" >&2; return 2; fi
+      if reason=$(bl_unreadable "$f"); then echo "$reason" >&2; return 2; fi
+      if reason=$(bl_unreadable "$RHIZO_BL_ROOT/etc/machine-id"); then echo "$reason" >&2; return 2; fi
       [[ ! -s "$RHIZO_BL_ROOT/etc/machine-id" ]] || mid=$(< "$RHIZO_BL_ROOT/etc/machine-id") || return 1
       rc=0; bl_limine_entries "$f" "$mid" "" "" || rc=$?
       (( rc == 3 )) || return "$rc"
@@ -870,7 +870,7 @@ bl_next_entries() {
       out=$(bl_sdboot_entry_files) || return
       [[ -n "$out" ]] || return 0
       while IFS=$'\t' read -r f k; do
-        if [[ -e "$f" || -L "$f" ]] && why=$(bl_unreadable "$f"); then echo "$why" >&2; return 2; fi
+        if [[ -e "$f" || -L "$f" ]] && reason=$(bl_unreadable "$f"); then echo "$reason" >&2; return 2; fi
         [[ -e "$f" ]] || continue
         opts=$(sed -n 's/^options[[:space:]]*//p' "$f") || return 1
         while IFS= read -r line; do printf '%s\t%s\n' "$f" "$line"; done <<<"$opts"
@@ -880,9 +880,9 @@ bl_next_entries() {
 
 # print the entry files sdboot-manage writes
 bl_sdboot_entry_files() {
-  local k kernel name pattern prefix disable why out
+  local k kernel name pattern prefix disable reason out
   local -a files=()
-  if why=$(bl_unreadable "$BL_SDBOOT_ENTRIES"); then echo "$why" >&2; return 2; fi
+  if reason=$(bl_unreadable "$BL_SDBOOT_ENTRIES"); then echo "$reason" >&2; return 2; fi
   out=$(bl_sdboot_confs) || return
   [[ -z "$out" ]] || mapfile -t files <<<"$out"
   pattern=$(bl_setting KERNEL_PATTERN 'vmlinuz-*' shell "${files[@]}") || return 1
@@ -919,9 +919,9 @@ bootloader_cmdline_tokens() {
 
 # print the tokens in the rhizo config block
 bootloader_rhizo_tokens() {
-  local file text why
+  local file text reason
   file=$(bootloader_config_file "$1") || return 1
-  if why=$(bl_unreadable "$file"); then echo "$why" >&2; return 2; fi
+  if reason=$(bl_unreadable "$file"); then echo "$reason" >&2; return 2; fi
   [[ -f "$file" ]] || return 0
   if [[ "$1" == grub-dropin ]]; then
     text=$(cat -- "$file") || return 1
@@ -1153,7 +1153,7 @@ bl_lsm_fault() {
 }
 
 # print the override message for a token
-bl_override_why() {
+bl_override_reason() {
   local key=${2%%=*} what fix
   case ${key//-/_} in
     lsm)
@@ -1228,13 +1228,13 @@ bl_assigned_words() {
 
 # print the KERNEL_CMDLINE assignments in limine files
 bl_limine_settings() {
-  local f out why
+  local f out reason
   local -a files=()
   out=$(bl_limine_tool_confs) || return
   [[ -z "$out" ]] || mapfile -t files <<<"$out"
   (( ${#files[@]} )) || return 0
   for f in "${files[@]}"; do
-    if why=$(bl_unreadable "$f"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$f"); then echo "$reason" >&2; return 2; fi
   done
   awk -v b="$BL_MARK_BEGIN" -v e="$BL_MARK_END" "$BL_AWK_L"'
     FNR == 1 {skip = 0}
@@ -1282,7 +1282,7 @@ bl_host_sources() {
 
 # print the cmdline words of the host config
 bl_host_words() {
-  local f named why
+  local f named reason
   local -a there=()
   if [[ "$1" == limine ]]; then bl_limine_words; return; fi
   bl_host_sources "$1" || return
@@ -1296,7 +1296,7 @@ bl_host_words() {
   fi
   for f in "${BL_HOST_SRCS[@]}"; do
     [[ -e "$f" ]] || continue
-    if why=$(bl_unreadable "$f"); then echo "$why" >&2; return 2; fi
+    if reason=$(bl_unreadable "$f"); then echo "$reason" >&2; return 2; fi
     there+=("$f")
   done
   bl_shell_words "$BL_HOST_LABEL" "$BL_HOST_ERE" "${there[@]}"

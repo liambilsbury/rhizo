@@ -120,16 +120,16 @@ def main(argv):
     if len(argv) != 2:
         print("%s DIR|--user-runtime-dir|--user-portal-doc" % PROG, file=sys.stderr)
         return 2
-    perm, why = RWX, "rmdir"
+    perm, reason = RWX, "rmdir"
     try:
         if argv[1] == "--user-runtime-dir":
             argv = [argv[0], user_runtime_dir()]
         elif argv[1] == "--user-portal-doc":
-            perm, why = X, "fusermount3"
+            perm, reason = X, "fusermount3"
             argv = [argv[0], user_portal_doc()]
         done = grant(argv[1], os.getuid(), perm)
     except (OSError, ValueError) as e:
-        print("%s failed to add a uid 0 ACL entry to %s for %s (%s)" % (PROG, argv[1], why, e), file=sys.stderr)
+        print("%s failed to add a uid 0 ACL entry to %s for %s (%s)" % (PROG, argv[1], reason, e), file=sys.stderr)
         return 1
     if done not in ("granted", "already"):
         print("%s %s is %s for uid %d" % (PROG, argv[1], done, os.getuid()),

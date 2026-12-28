@@ -1015,17 +1015,17 @@ static int listen_composer_socket(const char *socket_path) {
 }
 
 // log a refused connection if REFUSAL_LOG_MS passed since the last refusal line
-static void log_refusal(const char *why) {
+static void log_refusal(const char *reason) {
     int64_t now = now_monotonic_ns() / 1000000;
     if (g_refusal_logged_ms != 0 && now - g_refusal_logged_ms < REFUSAL_LOG_MS) {
         g_refusals_unlogged++;
         return;
     }
     if (g_refusals_unlogged > 0)
-        logmsg("refused a connection from %s unlogged_refusals=%lu", why,
+        logmsg("refused a connection from %s unlogged_refusals=%lu", reason,
                g_refusals_unlogged);
     else
-        logmsg("refused a connection from %s", why);
+        logmsg("refused a connection from %s", reason);
     g_refusal_logged_ms = now;
     g_refusals_unlogged = 0;
 }
@@ -1034,9 +1034,9 @@ static void log_refusal(const char *why) {
 static int accept_composer(int ufd) {
     int cfd = accept(ufd, NULL, NULL);
     if (cfd < 0) return -1;
-    char why[PATH_MAX + 160];
-    if (!rhizo_peer_allowed(cfd, g_peer_uid, g_peer_cgroup, why, sizeof(why))) {
-        log_refusal(why);
+    char reason[PATH_MAX + 160];
+    if (!rhizo_peer_allowed(cfd, g_peer_uid, g_peer_cgroup, reason, sizeof(reason))) {
+        log_refusal(reason);
         close(cfd);
         return -1;
     }
@@ -1131,16 +1131,16 @@ static int selftest_probe(int ufd, const struct sockaddr_un *a, const char *cg) 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         int cl = socket(AF_UNIX, SOCK_STREAM, 0);
         int cfd = -1, got = -1;
-        char why[PATH_MAX + 160] = "";
+        char reason[PATH_MAX + 160] = "";
         if (cl >= 0 && connect(cl, (const struct sockaddr *)a, sizeof(*a)) == 0) cfd = accept(ufd, NULL, NULL);
         if (cfd >= 0) {
             rhizo_peer_probe = failing_probe;
             g_probe_errno = cases[i].err;
-            got = rhizo_peer_allowed(cfd, (long)getuid(), cases[i].cgroup, why, sizeof(why));
+            got = rhizo_peer_allowed(cfd, (long)getuid(), cases[i].cgroup, reason, sizeof(reason));
             rhizo_peer_probe = real_probe;
         }
-        int ok = got == cases[i].want && strstr(why, cases[i].reason) != NULL;
-        if (!ok) printf("  admitted=%d why='%s'\n", got, why);
+        int ok = got == cases[i].want && strstr(reason, cases[i].reason) != NULL;
+        if (!ok) printf("  admitted=%d why='%s'\n", got, reason);
         fails += selftest_case(ok, cases[i].what);
         if (cfd >= 0) close(cfd);
         if (cl >= 0) close(cl);
@@ -1173,12 +1173,12 @@ static int selftest_uid_parse(void) {
 
 // test rhizo_peer_cgroup_refusal and rhizo_peer_escape, and return the failure count
 static int selftest_refusal_escape(void) {
-    char why[PATH_MAX + 160], text[PATH_MAX], shown[PATH_MAX];
-    rhizo_peer_cgroup_refusal(why, sizeof(why), 1000, 42, "/user.slice/a\nRHIZO_MARKER x\x1b[2J\\\xff");
-    int ok = strcmp(why, "uid 1000 pid 42, cgroup '/user.slice/a\\x0aRHIZO_MARKER x\\x1b[2J\\x5c\\xff' is not below "
+    char reason[PATH_MAX + 160], text[PATH_MAX], shown[PATH_MAX];
+    rhizo_peer_cgroup_refusal(reason, sizeof(reason), 1000, 42, "/user.slice/a\nRHIZO_MARKER x\x1b[2J\\\xff");
+    int ok = strcmp(reason, "uid 1000 pid 42, cgroup '/user.slice/a\\x0aRHIZO_MARKER x\\x1b[2J\\x5c\\xff' is not below "
                          "a sandbox root") == 0;
     if (!ok) {
-        rhizo_peer_escape(why, shown, sizeof(shown));
+        rhizo_peer_escape(reason, shown, sizeof(shown));
         printf("  why='%s'\n", shown);
     }
     int fails = selftest_case(ok, "rhizo_peer_cgroup_refusal() writes bytes 0x0a, 0x1b, 0x5c and 0xff of cgroup as "

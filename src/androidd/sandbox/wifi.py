@@ -192,20 +192,20 @@ def plan(policy=None, run=subprocess.run):
     """set the Wi-Fi armed flag and log RHIZO_MARKER wifi"""
     policy = policy or capabilities.policy_or_deny(log=kmsg, instance_id=SANDBOX_ID)
     mode = policy.scope("network.wifi")
-    why = refusal(policy)
-    if why is None:
-        why = load_module(run)
-    if why is None:
+    reason = refusal(policy)
+    if reason is None:
+        reason = load_module(run)
+    if reason is None:
         try:
             ensure_secret()
         except (OSError, KeyError) as e:
             kmsg(f"failed to create {secret_path()} ({e!r})")
-            why = "secret-failed"
-    core.set_wifi_armed(why is None)
-    if why is None:
+            reason = "secret-failed"
+    core.set_wifi_armed(reason is None)
+    if reason is None:
         kmsg(f"RHIZO_MARKER wifi={mode}")
         return True
-    kmsg(f"RHIZO_MARKER wifi=off reason={why}" + (" module=loaded-earlier" if module_loaded() else ""))
+    kmsg(f"RHIZO_MARKER wifi=off reason={reason}" + (" module=loaded-earlier" if module_loaded() else ""))
     return False
 
 

@@ -55,7 +55,7 @@ done
 load_extra_pins "${RHIZO_GSI_PINS:-/etc/rhizo/gsi-pins.tsv}"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/host-flavor.sh" \
   || refuse "library-unreadable" "failed to source host-flavor.sh beside $0"
-why=$(host_state_subvolume_check) || refuse "root-snapshot-boot" "$why"
+reason=$(host_state_subvolume_check) || refuse "root-snapshot-boot" "$reason"
 # print the current release label
 current_release() {
   local f r="" rt="${RHIZO_RUNTIME_ENV:-/var/lib/rhizo/androidd-runtime.env}" files=()

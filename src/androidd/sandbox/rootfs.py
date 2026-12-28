@@ -142,14 +142,14 @@ def prelabel_vendor_tree(root):
         try:
             os.close(device_r)
             core.stdio_to_null()
-            caps_why = selinux_ns.drop_to_init_caps()
+            caps_reason = selinux_ns.drop_to_init_caps()
             rows = None if on_tmpfs else read_mountinfo()
-            why = (f"caps-failed:{caps_why}" if caps_why else
+            reason = (f"caps-failed:{caps_reason}" if caps_reason else
                    selinux_ns.enter_policy_namespace(f"{vendor}/etc/selinux/precompiled_sepolicy", "relabel"))
-            if why:
-                os.write(device_w, f"policy-namespace:{why}".encode())
-                kmsg(f"RHIZO_MARKER selinuxns=vendor-prelabel skipped={why}")
-                code = HELPER_CAPS_EXIT if caps_why else 1
+            if reason:
+                os.write(device_w, f"policy-namespace:{reason}".encode())
+                kmsg(f"RHIZO_MARKER selinuxns=vendor-prelabel skipped={reason}")
+                code = HELPER_CAPS_EXIT if caps_reason else 1
             else:
                 battery_state = (label_device_state_dir(battery_path) or "ok") if battery_path else "-"
                 os.write(device_w, ((label_device_state_dir(RHIZO_DEVICE_STATE_DIR) or "ok")
@@ -825,17 +825,17 @@ def _shadow_sys_devices():
     if not mount(top, side, None, MS_BIND|MS_REC):
         kmsg("RHIZO_MARKER coldboot_shadow=failed reason=side-bind")
         return False
-    why = ""
+    reason = ""
     if not os.path.exists(f"{side}/{REGEN_DECOY}"):
-        why = "no-lo-uevent"
-    ops = plan_sys_devices_shadow(os.listdir(side)) if not why else []
+        reason = "no-lo-uevent"
+    ops = plan_sys_devices_shadow(os.listdir(side)) if not reason else []
     covered = False
     for op, src, dst in ops:
         target = NEWROOT + dst
         if op == "tmpfs":
             covered = mount("tmpfs", target, "tmpfs", MS_NOSUID|MS_NODEV|MS_NOEXEC, "mode=0755")
             if not covered:
-                why = "tmpfs"
+                reason = "tmpfs"
                 break
             continue
         source = f"{side}/{src}"
@@ -846,20 +846,20 @@ def _shadow_sys_devices():
             else:
                 open(target, "w").close()
         except OSError as e:
-            why = f"mountpoint:{dst}:{e.errno}"
+            reason = f"mountpoint:{dst}:{e.errno}"
             break
         if not mount(source, target, None, MS_BIND | (MS_REC if is_dir else 0)):
-            why = f"bind:{dst}"
+            reason = f"bind:{dst}"
             break
-    if why and covered:
+    if reason and covered:
         libc.umount2(top.encode(), 2)
     libc.umount2(side.encode(), 2)
     try:
         os.rmdir(side)
     except OSError:
         pass
-    if why:
-        kmsg(f"RHIZO_MARKER coldboot_shadow=failed reason={why}")
+    if reason:
+        kmsg(f"RHIZO_MARKER coldboot_shadow=failed reason={reason}")
         return False
     kmsg(f"RHIZO_MARKER coldboot_shadow=ok children={len(ops) - 2} uevent={REGEN_DECOY}")
     return True
@@ -918,9 +918,9 @@ def sink_block_uevents(root, targets):
 
 def sink_late_block_uevents(root, log, devpath=None):
     """sink the /sys/block uevents of a late-added device"""
-    bound, why = sink_block_uevents(root, plan_block_uevents(f"{root}/sys", devpath))
-    if why:
-        log(f"RHIZO_MARKER block_sink=failed reason={why} bound={bound}")
+    bound, reason = sink_block_uevents(root, plan_block_uevents(f"{root}/sys", devpath))
+    if reason:
+        log(f"RHIZO_MARKER block_sink=failed reason={reason} bound={bound}")
     elif bound:
         log(f"RHIZO_MARKER block_sink=late bound={bound}")
 
@@ -929,29 +929,29 @@ def _shadow_block_uevents():
     """overmount each uevent file the vold cold boot writes"""
     sink_dir = NEWROOT + UEVENT_SINK_DIR
     targets = plan_block_uevents(f"{NEWROOT}/sys")
-    why, bound, mounted = "", 0, False
+    reason, bound, mounted = "", 0, False
     os.makedirs(sink_dir, exist_ok=True)
     if not mount("tmpfs", sink_dir, "tmpfs", MS_NOSUID|MS_NODEV|MS_NOEXEC, "mode=0755,size=4k"):
-        why = "sink-tmpfs"
+        reason = "sink-tmpfs"
     else:
         mounted = True
         try:
             open(f"{sink_dir}/uevent", "w").close()
         except OSError as e:
-            why = f"sink-file:{e.errno}"
-        if not why and not mount(None, sink_dir, None,
+            reason = f"sink-file:{e.errno}"
+        if not reason and not mount(None, sink_dir, None,
                                  MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC):
-            why = "sink-read-only"
-        if not why:
-            bound, why = sink_block_uevents(NEWROOT, targets)
-    if why and mounted:
+            reason = "sink-read-only"
+        if not reason:
+            bound, reason = sink_block_uevents(NEWROOT, targets)
+    if reason and mounted:
         libc.umount2(sink_dir.encode(), 2)
-    if why:
+    if reason:
         try:
             os.rmdir(sink_dir)
         except OSError:
             pass
-        kmsg(f"RHIZO_MARKER coldboot_vold=failed reason={why} bound={bound}/{len(targets)}")
+        kmsg(f"RHIZO_MARKER coldboot_vold=failed reason={reason} bound={bound}/{len(targets)}")
         return False
     kmsg(f"RHIZO_MARKER coldboot_vold=ok uevents={bound}")
     return True
@@ -1324,9 +1324,9 @@ class _StageFailed(Exception):
     """exception for a failed step of a staged publish"""
 
 
-def _break_stage(fence, why, log):
-    """set fence.broken to stage:<why> and log RHIZO_MARKER input_fence=failed"""
-    fence.broken = f"stage:{why}"
+def _break_stage(fence, reason, log):
+    """set fence.broken to stage:<reason> and log RHIZO_MARKER input_fence=failed"""
+    fence.broken = f"stage:{reason}"
     log(f"RHIZO_MARKER input_fence=failed reason={fence.broken}")
 
 
@@ -1403,10 +1403,10 @@ def _replace_same_device(final_fd, name, node, dev, node_fd, log, ops, fd_ops):
 def _make_staged_node(fence, node, kind, dev, st, log, ops, labels, fd_ops):
     """mknod the node in the staging directory, set the label and owner and link the node at the final name"""
     stage = fence.stage if fence is not None else None
-    why = "none" if stage is None else _stage_intact(stage, kind, ops)
-    if why:
+    reason = "none" if stage is None else _stage_intact(stage, kind, ops)
+    if reason:
         if fence is not None:
-            _break_stage(fence, f"{kind}:{why}", log)
+            _break_stage(fence, f"{kind}:{reason}", log)
         return False
     final_fd, stage_fd, _ident = stage.dirs[kind]
     uid, gid, label, _host_relabel = _NODE_KIND[kind]
@@ -1505,7 +1505,7 @@ def _make_and_label_node(node, path, dev, st, kind, log, ops, labels, fd_ops, fe
 def apply_input_decision(fence, decision, root="", log=None, ops=os, labels=None, fd_ops=None):
     """make or remove a node under root"""
     log = log or kmsg
-    op, kind, node, dev, why, *extra = decision
+    op, kind, node, dev, reason, *extra = decision
     devpath = extra[0] if extra else ""
     path = root + node
     try:
@@ -1527,7 +1527,7 @@ def apply_input_decision(fence, decision, root="", log=None, ops=os, labels=None
         _revoke_device(fence, node, dev, log)
         if op == "withhold":
             log(f"RHIZO_MARKER input_fence=withheld node={node} "
-                f"dev={os.major(dev)}:{os.minor(dev)} {why}{gone}")
+                f"dev={os.major(dev)}:{os.minor(dev)} {reason}{gone}")
         return
     if not _admit_device(fence, node, dev, log):
         return
@@ -1670,9 +1670,9 @@ def _prepare_stage_dir(stage, kind, root, ops):
         except FileNotFoundError:
             left = None
         if left is not None:
-            why = "leftover:not-a-directory" if not stat.S_ISDIR(left.st_mode) else _clear_left_stage(final_fd, name, final_st, ops)
-            if why:
-                return why
+            reason = "leftover:not-a-directory" if not stat.S_ISDIR(left.st_mode) else _clear_left_stage(final_fd, name, final_st, ops)
+            if reason:
+                return reason
         ops.mkdir(name, STAGE_DIR_MODE, dir_fd=final_fd)
         fd = _open_dir_at(final_fd, name, ops)
         stage.dirs[kind] = (final_fd, fd, None)
@@ -1693,9 +1693,9 @@ def prepare_input_stage(root="", log=None, ops=os):
     log = log or kmsg
     stage = InputStage()
     for kind in ("evdev", "hidraw"):
-        why = _prepare_stage_dir(stage, kind, root, ops)
-        if why:
-            log(f"RHIZO_MARKER input_fence=failed reason=stage:{why} path={_STAGE_DIR_OF[kind]}")
+        reason = _prepare_stage_dir(stage, kind, root, ops)
+        if reason:
+            log(f"RHIZO_MARKER input_fence=failed reason=stage:{reason} path={_STAGE_DIR_OF[kind]}")
             stage.close(ops)
             return None
     return stage
@@ -1704,9 +1704,9 @@ def prepare_input_stage(root="", log=None, ops=os):
 def _sweep_stage(fence, log, ops):
     """unlink the entries of the staging directories through stage_fd and call _break_stage on a failure"""
     for kind, (_final_fd, stage_fd, _ident) in list(fence.stage.dirs.items()):
-        why = _stage_intact(fence.stage, kind, ops)
-        if why:
-            _break_stage(fence, f"{kind}:{why}", log)
+        reason = _stage_intact(fence.stage, kind, ops)
+        if reason:
+            _break_stage(fence, f"{kind}:{reason}", log)
             return
         try:
             entries = ops.listdir(stage_fd)
@@ -1805,11 +1805,11 @@ class LabelClient:
             if s is not None:
                 s.close()
 
-    def _drop(self, why):
+    def _drop(self, reason):
         """close the label service sockets and log the reason"""
-        self.gone = why
+        self.gone = reason
         self.close()
-        self.log(f"RHIZO_MARKER input_fence=label-service state=gone reason={why}")
+        self.log(f"RHIZO_MARKER input_fence=label-service state=gone reason={reason}")
 
     def handle(self):
         """call accept on the label service listener or read the ready line"""
@@ -1954,10 +1954,10 @@ class FenceLoop:
         if ev:
             self._apply(fence.decide(ev))
 
-    def fail(self, why):
+    def fail(self, reason):
         """stop the fence and remove the published nodes"""
         self.done = True
-        self.log(f"RHIZO_MARKER input_fence=failed reason={why}")
+        self.log(f"RHIZO_MARKER input_fence=failed reason={reason}")
         for node, dev in list(self.fence.published.items()):
             apply_input_decision(self.fence, ("withhold", None, node, dev, "fence-failed"),
                                  self.root, self.log, self.ops)
@@ -2006,13 +2006,13 @@ def fence_wait_step(holder_fd, loop, timeout, kill_holder, select_fn=None, relay
     except Exception as e:
         if not live:
             raise
-        why = f"raised:{e.__class__.__name__}:{e}"
+        reason = f"raised:{e.__class__.__name__}:{e}"
     else:
         if not (live and loop.done):
             return False
-        why = "stopped"
+        reason = "stopped"
     try:
-        loop.fail(why)
+        loop.fail(reason)
     finally:
         kill_holder()
     return False
@@ -2765,8 +2765,8 @@ def _resolve_dri_sources(env, resolver, log):
         return {}
     fields = r.stdout.split()
     if r.returncode != 0 or len(fields) != 3:
-        why = (r.stderr.strip().splitlines() or ["no output"])[-1]
-        log(f"RHIZO_MARKER dri_source=failed rc={r.returncode} reason={why}")
+        reason = (r.stderr.strip().splitlines() or ["no output"])[-1]
+        log(f"RHIZO_MARKER dri_source=failed rc={r.returncode} reason={reason}")
         return {}
     render, card, variant = fields
     log(f"RHIZO_MARKER dri_source=ok render={render} card={card} variant={variant}")
@@ -3288,9 +3288,9 @@ def cap_pid_namespace_pid_max(value=ANDROID_PID_MAX):
         step = "unshare"
         try:
             core.stdio_to_null()
-            caps_why = selinux_ns.drop_to_init_caps()
-            if caps_why:
-                kmsg(f"RHIZO_MARKER pid_max=unset reason=caps-failed:{caps_why}")
+            caps_reason = selinux_ns.drop_to_init_caps()
+            if caps_reason:
+                kmsg(f"RHIZO_MARKER pid_max=unset reason=caps-failed:{caps_reason}")
                 os._exit(HELPER_CAPS_EXIT)
             unshare(CLONE_NEWNS)
             step = "make-private"
@@ -3332,10 +3332,10 @@ def _pivot_and_harden(mount_proc=True):
 def build_root_and_pivot(mount_proc=True, handoff=False):
     """build the root filesystem for init and call pivot_root"""
     phase("B", "build_root_and_pivot")
-    why = device_state_dir_refusal(RHIZO_DEVICE_STATE_DIR, RHIZO_STATE_DIR)
-    if why:
+    reason = device_state_dir_refusal(RHIZO_DEVICE_STATE_DIR, RHIZO_STATE_DIR)
+    if reason:
         kmsg(f"RHIZO_MARKER selinuxns=refused reason=device-state-dir-refused path={RHIZO_DEVICE_STATE_DIR} "
-             f"root={RHIZO_STATE_DIR} why={why}")
+             f"root={RHIZO_STATE_DIR} why={reason}")
         os._exit(1)
     if selinux_ns.selinux_mode() == "namespace":
         prelabel_vendor_tree(RUN_ROOT)

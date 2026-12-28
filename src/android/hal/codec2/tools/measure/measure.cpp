@@ -689,8 +689,8 @@ MeasureReport MeasureComponents(const std::vector<ComponentCaps>& components, Va
   r.budget_ms = o.budget_ms;
   double t0 = NowMs();
   auto over = [&]() { return NowMs() - t0 >= o.budget_ms; };
-  auto skip = [&](const std::string& name, uint32_t w, uint32_t h, const std::string& why) {
-    r.skipped.push_back(name + " " + SizeName(w, h) + " " + why);
+  auto skip = [&](const std::string& name, uint32_t w, uint32_t h, const std::string& reason) {
+    r.skipped.push_back(name + " " + SizeName(w, h) + " " + reason);
   };
   auto logged = [&](const Measurement& m) {
     char line[256];
@@ -745,10 +745,10 @@ MeasureReport MeasureComponents(const std::vector<ComponentCaps>& components, Va
         std::vector<uint8_t> csd;
         std::vector<std::vector<uint8_t>> aus;
         double te = NowMs();
-        std::string why = Encode(*enc, w, h, pics, o, device, &em, &csd, &aus);
+        std::string reason = Encode(*enc, w, h, pics, o, device, &em, &csd, &aus);
         r.steps["encode"] += NowMs() - te;
-        if (!why.empty()) {
-          skip(enc->name, w, h, why);
+        if (!reason.empty()) {
+          skip(enc->name, w, h, reason);
         } else {
           r.results.push_back(em);
           logged(em);
@@ -774,19 +774,19 @@ MeasureReport MeasureComponents(const std::vector<ComponentCaps>& components, Va
       double ms = 0;
       uint32_t n = 0;
       double tse = NowMs();
-      std::string why = EncodeStream(*enc, w, h, [&scene](uint32_t k) { return scene.Src(k); }, kGops * kGop,
+      std::string reason = EncodeStream(*enc, w, h, [&scene](uint32_t k) { return scene.Src(k); }, kGops * kGop,
                          DecodeKbps(codec, w, h) * 1000, kGop, o, device, &dcsd, &all, &ms, &n);
-      if (why.empty() && all.size() < kGops * kGop) why = "stopped before kGops GOPs";
-      if (!why.empty()) {
-        skip(dec->name, w, h, "stream encode " + why);
+      if (reason.empty() && all.size() < kGops * kGop) reason = "stopped before kGops GOPs";
+      if (!reason.empty()) {
+        skip(dec->name, w, h, "stream encode " + reason);
         continue;
       }
       std::vector<std::vector<uint8_t>> daus(all.end() - kGop, all.end());
       Measurement dm;
       r.steps["stream_encode"] += NowMs() - tse;
-      why = Decode(*dec, w, h, dcsd, daus, o, device, "rhizo-encoded", &dm, &r.steps);
-      if (!why.empty()) {
-        skip(dec->name, w, h, why);
+      reason = Decode(*dec, w, h, dcsd, daus, o, device, "rhizo-encoded", &dm, &r.steps);
+      if (!reason.empty()) {
+        skip(dec->name, w, h, reason);
         continue;
       }
       r.results.push_back(dm);
@@ -817,9 +817,9 @@ MeasureReport MeasureComponents(const std::vector<ComponentCaps>& components, Va
         continue;
       }
       Measurement dm;
-      std::string why = Decode(*dec, clip.width, clip.height, {}, clip.units, o, device, "clip", &dm, &r.steps);
-      if (!why.empty()) {
-        skip(dec->name, clip.width, clip.height, why);
+      std::string reason = Decode(*dec, clip.width, clip.height, {}, clip.units, o, device, "clip", &dm, &r.steps);
+      if (!reason.empty()) {
+        skip(dec->name, clip.width, clip.height, reason);
         continue;
       }
       r.results.push_back(dm);

@@ -234,9 +234,9 @@ def stage_gsi_labeled(image, dest, work, launcher, python=sys.executable, run=su
     if not mount(None, "/", None, MS_REC | MS_PRIVATE):
         return "private-mounts"
     compile_mnt, copy_mnt = f"{work}/compile", f"{work}/copy"
-    why = _mount_image(image, compile_mnt) or _mount_image(image, copy_mnt)
-    if why:
-        return why
+    reason = _mount_image(image, compile_mnt) or _mount_image(image, copy_mnt)
+    if reason:
+        return reason
     if not os.path.isdir(f"{compile_mnt}/system"):
         return "no-system-dir"
     out = run([python, launcher, "prepare-sepolicy"], env=dict(os.environ, RHIZO_GSI=f"{compile_mnt}/system"),
@@ -245,9 +245,9 @@ def stage_gsi_labeled(image, dest, work, launcher, python=sys.executable, run=su
     if not m:
         last = ((out.stdout + out.stderr).strip().splitlines() or [f"rc={out.returncode}"])[-1]
         return "policy-compile:" + clean_reason(last.encode())
-    why = enter_policy_namespace(m.group(1), "stage")
-    if why:
-        return why
+    reason = enter_policy_namespace(m.group(1), "stage")
+    if reason:
+        return reason
     cp = run(["cp", "-a", f"{copy_mnt}/system", dest])
     return None if cp.returncode == 0 else f"cp-rc={cp.returncode}"
 
@@ -287,13 +287,13 @@ def enter_policy_namespace(policy, helper):
     request = setcon_request(context)
     in_domain = not core.host_selinux_mode()
     unshare_namespace(state_file=None)
-    why = load_namespace_policy(policy)
-    if why or not in_domain:
-        return why
-    why = enter_helper_domain(request, context)
-    if not why and helper == "relabel":
+    reason = load_namespace_policy(policy)
+    if reason or not in_domain:
+        return reason
+    reason = enter_helper_domain(request, context)
+    if not reason and helper == "relabel":
         label_host_devices()
-    return f"helper-domain:{why}" if why else None
+    return f"helper-domain:{reason}" if reason else None
 
 
 def write_android_enforce(value, path, dir_fd=None):
@@ -644,9 +644,9 @@ def _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, attr_rea
         kmsg(f"RHIZO_MARKER selinuxns=no-policy-load ctx={ctx!r} after=180s")
         return DONE_FAILED
     if on_load is not None:
-        why = on_load()
-        if why:
-            return failed(why)
+        reason = on_load()
+        if reason:
+            return failed(reason)
     kmsg(f"RHIZO_MARKER selinuxns=wait-load ctx={ctx!r} t={time.time() - t0:.2f}s")
     old = signal.signal(signal.SIGALRM, _cut_passes)
     _PASSES_CUT_ARMED["on"] = True
@@ -668,9 +668,9 @@ def _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, attr_rea
         kmsg("RHIZO_MARKER selinuxns=enforce-failed reason=no-private-selinuxfs")
         return DONE_FAILED
     try:
-        why = _flip(mntns_fd, enforce_fd, _write_enforce if enforce_writer is None else enforce_writer, t0)
-        if why:
-            return failed(why)
+        reason = _flip(mntns_fd, enforce_fd, _write_enforce if enforce_writer is None else enforce_writer, t0)
+        if reason:
+            return failed(reason)
     finally:
         os.close(enforce_fd)
     return DONE_ENFORCED
@@ -705,12 +705,12 @@ def clean_reason(raw):
 def read_failure_reason(done_fd, reasons=None):
     """read and log the reason line after a failure byte"""
     ready, _, _ = select.select([done_fd], [], [], REASON_WAIT_S)
-    why = clean_reason(os.read(done_fd, REASON_MAX + 1)) if ready else ""
-    if why:
-        kmsg(f"RHIZO_MARKER selinuxns=relabeller-error reason={why}")
+    reason = clean_reason(os.read(done_fd, REASON_MAX + 1)) if ready else ""
+    if reason:
+        kmsg(f"RHIZO_MARKER selinuxns=relabeller-error reason={reason}")
         if reasons is not None:
-            reasons.append(why)
-    return why
+            reasons.append(reason)
+    return reason
 
 
 def _write_done(done_fd, byte):
@@ -836,9 +836,9 @@ def run_relabeller(newroot, staged, mntns_fd, write_primer_script, done_fd):
                 release[0].close()
                 release[1].close()
                 release = None
-        why = enter_helper_domain(request, HELPER_CONTEXTS["relabel"])
-        if why:
-            return f"helper-domain:{why}"
+        reason = enter_helper_domain(request, HELPER_CONTEXTS["relabel"])
+        if reason:
+            return f"helper-domain:{reason}"
         label_host_devices()
         return None
 
@@ -889,10 +889,10 @@ def connect_label_service():
     return sock, last_cap
 
 
-def _send_label_error(sock, why):
+def _send_label_error(sock, reason):
     """write an error line to the label socket"""
     try:
-        sock.send(f"error:{why}".encode()[:LABEL_REQUEST_MAX])
+        sock.send(f"error:{reason}".encode()[:LABEL_REQUEST_MAX])
     except OSError:
         pass
 
@@ -1179,23 +1179,23 @@ def start_relabeller(newroot, staged, write_primer_script, done_fd=-1):
     if pid == 0:
         os.close(r)
         del _DONE_SENT[:]
-        why = ""
+        reason = ""
         try:
             _close_inherited_fds({core._kmsg_fd(), mntns_fd, w, done_fd})
             core.stdio_to_null()
-            why = drop_to_init_caps()
-            if why:
-                why = f"caps-failed:{why}"
+            reason = drop_to_init_caps()
+            if reason:
+                reason = f"caps-failed:{reason}"
             elif libc.unshare(CLONE_NEWNS) != 0:
-                why = f"unshare-failed:errno={ctypes.get_errno()}"
+                reason = f"unshare-failed:errno={ctypes.get_errno()}"
             else:
                 os.write(w, b"1")
                 os.close(w)
                 os._exit(run_relabeller(newroot, staged, mntns_fd, write_primer_script, done_fd))
         except BaseException as e:
-            why = f"raised:{e!r}"
+            reason = f"raised:{e!r}"
         if not _DONE_SENT:
-            _write_done(done_fd, failed(why))
+            _write_done(done_fd, failed(reason))
         os._exit(1)
     os.close(w)
     ready = os.read(r, 1) == b"1"
@@ -1307,11 +1307,11 @@ def start_handoff_relabeller(view_fd, done_w, env, launcher_path, python, host_s
         try:
             _close_inherited_fds({core._kmsg_fd(), view_fd, sandbox, w, done_w})
             core.stdio_to_null()
-            caps_why = drop_to_init_caps()
-            if caps_why:
-                kmsg(f"RHIZO_MARKER selinuxns=relabeller-caps-failed reason={caps_why}")
-                done = failed(f"caps-failed:{caps_why}")
-            ok = not caps_why and libc.setns(view_fd, CLONE_NEWNS) == 0 and libc.unshare(CLONE_NEWNS) == 0
+            caps_reason = drop_to_init_caps()
+            if caps_reason:
+                kmsg(f"RHIZO_MARKER selinuxns=relabeller-caps-failed reason={caps_reason}")
+                done = failed(f"caps-failed:{caps_reason}")
+            ok = not caps_reason and libc.setns(view_fd, CLONE_NEWNS) == 0 and libc.unshare(CLONE_NEWNS) == 0
             os.write(w, b"1" if ok else b"f")
             os.close(w)
             if ok:
@@ -1322,7 +1322,7 @@ def start_handoff_relabeller(view_fd, done_w, env, launcher_path, python, host_s
                                        str(host_selinuxfs_dev)], env)
                 except OSError as e:
                     kmsg(f"RHIZO_MARKER selinuxns=relabeller-exec-failed err={e!r}")
-            elif not caps_why:
+            elif not caps_reason:
                 kmsg(f"RHIZO_MARKER selinuxns=relabeller-view-failed errno={ctypes.get_errno()}")
         except BaseException as e:
             kmsg(f"RHIZO_MARKER selinuxns=relabeller-raised err={e!r}")
@@ -1544,14 +1544,14 @@ def relabeller_refusal(reason):
     return reason if reason.startswith("relabeller-") else f"relabeller-{reason}"
 
 
-def verdict_for(relabel, why=""):
-    """return the verdict for a relabel state and why"""
+def verdict_for(relabel, reason=""):
+    """return the verdict for a relabel state and reason"""
     if relabel in ("enforced", "permissive"):
         return relabel
     if relabel in ("eof", "timeout"):
         return f"refused:relabeller-{relabel}"
     if relabel == "failed":
-        return f"refused:{why or 'relabeller-failed'}"
+        return f"refused:{reason or 'relabeller-failed'}"
     return "stopped"
 
 
@@ -1612,8 +1612,8 @@ def watch_handed_off_init(init_pid, done_r, deadline, on_verdict, now=time.time,
         os.close(pidfd)
     if verdict:
         return verdict, status
-    why = init_exit_refusal(status, stop_requested())
-    verdict = f"refused:{why}" if why else "stopped"
+    reason = init_exit_refusal(status, stop_requested())
+    verdict = f"refused:{reason}" if reason else "stopped"
     on_verdict(verdict)
     return verdict, status
 

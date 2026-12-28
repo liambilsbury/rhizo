@@ -273,7 +273,7 @@ def main():
         watch.close()
         log("connected to rhizo-deskd at %s" % args.socket)
         try:
-            why = serve(bus, conn, address)
+            reason = serve(bus, conn, address)
         except PermissionError as exc:
             log("%s" % exc)
             return EXIT_REFUSED
@@ -281,13 +281,13 @@ def main():
             log("session bus %s closed (%s)" % (address, exc))
             return 0
         except (ConnectionResetError, BrokenPipeError) as exc:
-            why = "connection to rhizo-deskd reset (%s)" % exc
+            reason = "connection to rhizo-deskd reset (%s)" % exc
         except (ValueError, KeyError, TypeError) as exc:
             log("malformed line from rhizo-deskd with %s (%s)" % (type(exc).__name__, exc))
             return 1
         finally:
             conn.close()
-        log(why)
+        log(reason)
 
 
 if __name__ == "__main__":

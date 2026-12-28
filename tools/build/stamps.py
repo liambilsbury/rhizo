@@ -437,13 +437,13 @@ def selftest():
             assert os.path.exists(os.path.join(ROOT, rel)), \
                 "row %s source exists (%s)" % (name, rel)
     n += 1
-    for bad_text, why in (("a\tb.sh\tsrc\n", "expected 5"),
+    for bad_text, reason in (("a\tb.sh\tsrc\n", "expected 5"),
                           ("a\tb.sh\tsrc\tship\t-\n", "expected payload or test")):
         try:
             entries(text=bad_text)
             raise AssertionError("entries(%r) raises ValueError" % bad_text)
         except ValueError as e:
-            assert why in str(e), e
+            assert reason in str(e), e
     n += 1
     e = entries(text="t/x\tb.sh --flag\tsrc lib\ttest\ta b\n")[0]
     assert (e.name, e.build, e.sources, e.set, e.after) == ("t/x", "b.sh --flag", ["src", "lib"], "test", ["a", "b"]), e

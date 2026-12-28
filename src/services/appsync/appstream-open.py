@@ -125,8 +125,8 @@ def main(argv):
     if len(argv) != 2:
         log("appstream-open.py <appstream://component-id>")
         return 2
-    cmd, why = plan(argv[1], os.environ)
-    log(why)
+    cmd, reason = plan(argv[1], os.environ)
+    log(reason)
     if cmd is None:
         return 1
     return subprocess.run(cmd).returncode

@@ -62,24 +62,24 @@ struct Radio {
   bool nl_ready = false;
 
   // resolve nl80211 and check the netdev is a cfg80211 station
-  bool CheckLocked(std::string* why) {
+  bool CheckLocked(std::string* reason) {
     if (!nl_ready) {
       int rc = nl.Init();
       if (rc != 0) {
-        *why = std::string("Nl80211::Init failed with ") + strerror(-rc);
+        *reason = std::string("Nl80211::Init failed with ") + strerror(-rc);
         return false;
       }
       nl_ready = true;
     }
     ifindex = if_nametoindex(iface.c_str());
     if (ifindex == 0) {
-      *why = "no netdev " + iface;
+      *reason = "no netdev " + iface;
       return false;
     }
     rhizo_wifi::IfaceInfo info;
     int rc = nl.GetInterface(ifindex, &info);
     if (rc != 0) {
-      *why = iface + " NL80211_CMD_GET_INTERFACE failed with " + strerror(-rc);
+      *reason = iface + " NL80211_CMD_GET_INTERFACE failed with " + strerror(-rc);
       return false;
     }
     wiphy = info.wiphy;
@@ -115,12 +115,12 @@ class RhizoWifiStaIface : public BnWifiStaIface {
   ScopedAStatus getFeatureSet(int32_t* out) override {
     if (!valid_) return Invalid();
     std::lock_guard<std::mutex> lg(radio_->mu);
-    std::string why;
+    std::string reason;
     rhizo_wifi::WiphyInfo w;
     int rc = -ENODEV;
-    if (radio_->CheckLocked(&why)) rc = radio_->nl.GetWiphy(radio_->wiphy, &w);
+    if (radio_->CheckLocked(&reason)) rc = radio_->nl.GetWiphy(radio_->wiphy, &w);
     if (rc != 0) {
-      klogf("failed to read wiphy (%s)", why.empty() ? strerror(-rc) : why.c_str());
+      klogf("failed to read wiphy (%s)", reason.empty() ? strerror(-rc) : reason.c_str());
       return Status(WifiStatusCode::ERROR_UNKNOWN);
     }
     int32_t f = 0;
@@ -394,10 +394,10 @@ class RhizoWifiChip : public BnWifiChip {
     }
     if (driver.empty()) {
       std::lock_guard<std::mutex> lg(radio_->mu);
-      std::string why;
+      std::string reason;
       rhizo_wifi::WiphyInfo w;
       driver = "cfg80211";
-      if (radio_->CheckLocked(&why) && radio_->nl.GetWiphy(radio_->wiphy, &w) == 0 && !w.name.empty())
+      if (radio_->CheckLocked(&reason) && radio_->nl.GetWiphy(radio_->wiphy, &w) == 0 && !w.name.empty())
         driver += " wiphy " + w.name;
     }
     out->driverDescription = driver + ", kernel " + version;
@@ -492,11 +492,11 @@ class RhizoWifi : public BnWifi {
   ScopedAStatus start() override {
     std::lock_guard<std::mutex> lg(mu_);
     if (chip_) return ScopedAStatus::ok();
-    std::string why;
+    std::string reason;
     {
       std::lock_guard<std::mutex> rl(radio_->mu);
-      if (!radio_->CheckLocked(&why)) {
-        klogf("start failed (%s)", why.c_str());
+      if (!radio_->CheckLocked(&reason)) {
+        klogf("start failed (%s)", reason.c_str());
         return Status(WifiStatusCode::ERROR_UNKNOWN);
       }
     }

@@ -172,11 +172,11 @@ class Relay:
         except (BlockingIOError, InterruptedError):
             return
         try:
-            pid, why = peer_verdict(conn, self.peer_uid, self.cgroup_re)
+            pid, reason = peer_verdict(conn, self.peer_uid, self.cgroup_re)
         except OSError as e:
-            pid, why = 0, "SO_PEERCRED failed (%s)" % e.strerror
-        if why:
-            log("refused peer pid %d (%s)" % (pid, why))
+            pid, reason = 0, "SO_PEERCRED failed (%s)" % e.strerror
+        if reason:
+            log("refused peer pid %d (%s)" % (pid, reason))
             conn.close()
             return
         conn.setblocking(False)
@@ -237,11 +237,11 @@ class Relay:
             log(line)
             self.broadcast(line)
 
-    def drop(self, hal, why):
+    def drop(self, hal, reason):
         """close a HAL connection and call end when no HAL is left"""
         self.hals.pop(hal.sock.fileno(), None)
         hal.sock.close()
-        log("dropped hal %d (%s)" % (hal.n, why))
+        log("dropped hal %d (%s)" % (hal.n, reason))
         if not self.hals:
             self.end()
 
@@ -261,9 +261,9 @@ class Relay:
         self.bus = bus
         return True
 
-    def lose_bus(self, why):
+    def lose_bus(self, reason):
         """close the bus and clear the bus state"""
-        log("lost the system bus (%s)" % why)
+        log("lost the system bus (%s)" % reason)
         try:
             self.bus.close()
         except OSError:

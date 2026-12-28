@@ -109,7 +109,7 @@ TAKE="$TAKE_DIR/litegapps-$RELEASE.tsv"
 [[ $EUID -eq 0 || -n "${RHIZO_STATE_DIR:-}" ]] || refuse not-root "EUID $EUID is not 0"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/host-flavor.sh" \
   || refuse library-unreadable "failed to source host-flavor.sh beside $0"
-why=$(host_state_subvolume_check) || refuse root-snapshot-boot "$why"
+reason=$(host_state_subvolume_check) || refuse root-snapshot-boot "$reason"
 command -v python3 >/dev/null 2>&1 || refuse no-python3 "no python3"
 command -v curl >/dev/null 2>&1 || [[ -n "$FROM_FILE" ]] || refuse no-curl "no curl"
 if [[ -n "$FROM_FILE" ]]; then

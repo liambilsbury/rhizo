@@ -17,7 +17,7 @@ struct RegistryChange {
   std::string id;
   std::string deviceName;
   HostCamera host;
-  const char* why = "";
+  const char* reason = "";
 };
 
 class CameraRegistry {

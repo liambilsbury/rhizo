@@ -333,12 +333,12 @@ def tell_composer_cursor_scale(composer_id, port):
         off = acceleration_off()
         if off is None:
             return UNBOUND
-    milli, why = cursor_gain(dump, port, off)
+    milli, reason = cursor_gain(dump, port, off)
     if milli is None:
-        if why == NO_CONSTANT_GAIN:
+        if reason == NO_CONSTANT_GAIN:
             log("composer display %s (port %d) cursor_gain returned no-constant-gain" % (composer_id, port))
-        return why
-    accel = " 1" if why == ACCELERATED else ""
+        return reason
+    accel = " 1" if reason == ACCELERATED else ""
     out = android("echo display cursor-scale %s %d%s > %s" % (composer_id, milli, accel, CONTROL_IN))
     if out is None:
         log("failed to write display cursor-scale for composer display %s" % composer_id)

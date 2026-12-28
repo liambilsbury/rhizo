@@ -253,8 +253,8 @@ cmd_update() {
   done
   [[ -n "$rel" ]] || refuse "no-release" "update without --release <a15|a16|a17>"
   release_known "$rel" || refuse "unknown-release" "unknown release $rel"
-  local why
-  why=$(release_kernel_unsupported "$rel") && refuse "kernel-unsupported" "$why"
+  local reason
+  reason=$(release_kernel_unsupported "$rel") && refuse "kernel-unsupported" "$reason"
   [[ "$tries" =~ ^[1-9][0-9]*$ ]] || refuse "bad-tries" "--tries '$tries' is not a positive integer"
   sandbox_running && refuse "sandbox-running" \
     "androidd.service is active"
@@ -390,9 +390,9 @@ cmd_begin_boot() {
     final_line
     return 0
   fi
-  local why
-  if why=$(release_kernel_unsupported "$trial"); then
-    log "$why, discarding the $trial trial and launching $good"
+  local reason
+  if reason=$(release_kernel_unsupported "$trial"); then
+    log "$reason, discarding the $trial trial and launching $good"
     discard_trial_artifacts
     state_clear_trial
     launch_release "$good"
@@ -515,7 +515,7 @@ cmd_adopt() {
 
 # check the release's kernel support and print the result
 cmd_kernel_check() {
-  local rel="" why
+  local rel="" reason
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --release) rel="${2:-}"; shift 2 ;;
@@ -523,7 +523,7 @@ cmd_kernel_check() {
     esac
   done
   release_known "$rel" || refuse "unknown-release" "unknown release '$rel'"
-  why=$(release_kernel_unsupported "$rel") && refuse "kernel-unsupported" "$why"
+  reason=$(release_kernel_unsupported "$rel") && refuse "kernel-unsupported" "$reason"
   echo "RHIZO_GSI_KERNEL_OK release=$rel"
 }
 

@@ -108,11 +108,11 @@ def mount_matrix(kind, iio_type, attrs, props, read, log, devname):
         try:
             return parse_matrix(get()), source
         except (OSError, ValueError) as e:
-            log(f"RHIZO_MARKER sensor_matrix_rejected={source} device={devname} kind={kind} why={_why(e)}")
+            log(f"RHIZO_MARKER sensor_matrix_rejected={source} device={devname} kind={kind} why={_reason(e)}")
     return IDENTITY, "identity"
 
 
-def _why(e):
+def _reason(e):
     """return the errno name of e, or str(e) as a token of at most 60 characters"""
     if isinstance(e, OSError) and e.errno:
         return errno.errorcode.get(e.errno, str(e.errno))
@@ -162,7 +162,7 @@ def _channel(kind, iio_type, stem, generic, attrs, read):
             scale = _number(read(scale_attr))
             offset = _number(read(offset_attr)) if offset_attr else 0.0
         except (OSError, ValueError) as e:
-            raise SensorError(f"scale-unreadable:{_why(e)}")
+            raise SensorError(f"scale-unreadable:{_reason(e)}")
         if scale != 0:
             return {"attr": raw, "scale": scale * factor, "offset": offset, "scale_attr": scale_attr,
                     "offset_attr": offset_attr, "processed": False, "base": stem}
@@ -343,7 +343,7 @@ def probe(candidates, log, sleep=time.sleep, clock=time.monotonic):
             try:
                 done[i] = _probe_once(s, s["read"], clock)
             except (OSError, ValueError) as e:
-                last[i] = _why(e)
+                last[i] = _reason(e)
                 still.append(i)
         pending = still
         if not pending:
@@ -387,8 +387,8 @@ def enumerate(sys_root="/sys", udev_root="/run/udev", reader=None, log=kmsg, sle
             iio_name = ""
         props = udev_properties(udev_root, devname, dev_attr)
         found, skipped = _device_sensors(dev_dir, attrs, read, props, devname, log)
-        for kind, why in skipped:
-            log(f"RHIZO_MARKER sensor_skipped={kind} device={devname} reason={why}")
+        for kind, reason in skipped:
+            log(f"RHIZO_MARKER sensor_skipped={kind} device={devname} reason={reason}")
         for s in found:
             s.update(iio=number, devname=devname, devpath=devpath, device="/sys" + devpath, read=read,
                      attrs=attrs, vendor=iio_name or "Linux IIO",

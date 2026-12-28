@@ -396,26 +396,26 @@ static int status_last(const char *text, const char *key, int *out)
 }
 
 // check that the peer pid namespace is not the host's and pid 1 runs INIT_CTX
-static int peer_sandbox(int pid, char *why, size_t cap)
+static int peer_sandbox(int pid, char *reason, size_t cap)
 {
 	char path[64];
 	u64 ino, self;
 	snprintf(path, sizeof path, "/proc/%d/ns/pid", pid);
 	if (read_pid_ns(path, &ino)) {
-		snprintf(why, cap, "failed to read the pid namespace of %d (%s)", pid, strerror(errno));
+		snprintf(reason, cap, "failed to read the pid namespace of %d (%s)", pid, strerror(errno));
 		return -1;
 	}
 	if (read_pid_ns("/proc/self/ns/pid", &self)) {
-		snprintf(why, cap, "failed to read /proc/self/ns/pid (%s)", strerror(errno));
+		snprintf(reason, cap, "failed to read /proc/self/ns/pid (%s)", strerror(errno));
 		return -1;
 	}
 	if (ino == self) {
-		snprintf(why, cap, "peer %d is in the host pid namespace %llu", pid, (unsigned long long)ino);
+		snprintf(reason, cap, "peer %d is in the host pid namespace %llu", pid, (unsigned long long)ino);
 		return -1;
 	}
 	DIR *d = opendir("/proc");
 	if (!d) {
-		snprintf(why, cap, "failed to open /proc (%s)", strerror(errno));
+		snprintf(reason, cap, "failed to open /proc (%s)", strerror(errno));
 		return -1;
 	}
 	struct dirent *de;
@@ -440,11 +440,11 @@ static int peer_sandbox(int pid, char *why, size_t cap)
 	}
 	closedir(d);
 	if (!found) {
-		snprintf(why, cap, "no pid 1 in pid namespace %llu of peer %d", (unsigned long long)ino, pid);
+		snprintf(reason, cap, "no pid 1 in pid namespace %llu of peer %d", (unsigned long long)ino, pid);
 		return -1;
 	}
 	if (strcmp(init_ctx, INIT_CTX)) {
-		snprintf(why, cap, "pid 1 of pid namespace %llu runs '%s', not %s", (unsigned long long)ino, init_ctx, INIT_CTX);
+		snprintf(reason, cap, "pid 1 of pid namespace %llu runs '%s', not %s", (unsigned long long)ino, init_ctx, INIT_CTX);
 		return -1;
 	}
 	return 0;
@@ -708,10 +708,10 @@ static int peer_context(int fd, char *ctx, size_t cap)
 }
 
 // count, log and close a refused peer
-static void refuse(int fd, int pid, const char *ctx, const char *why)
+static void refuse(int fd, int pid, const char *ctx, const char *reason)
 {
 	g_stats.refused++;
-	logmsg("refused peer pid=%d context=%s why=%s", pid, ctx, why);
+	logmsg("refused peer pid=%d context=%s why=%s", pid, ctx, reason);
 	close(fd);
 }
 
@@ -727,23 +727,23 @@ static void accept_new(int lfd, int *clients, int *nclients)
 		}
 		struct ucred cr;
 		socklen_t l = sizeof cr;
-		char ctx[128] = "", why[256] = "";
+		char ctx[128] = "", reason[256] = "";
 		if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l) < 0 || cr.pid <= 0) {
 			refuse(fd, 0, "unknown", "getsockopt SO_PEERCRED failed");
 			continue;
 		}
 		if (peer_context(fd, ctx, sizeof ctx) < 0) {
-			snprintf(why, sizeof why, "getsockopt SO_PEERSEC failed (%s)", strerror(errno));
-			refuse(fd, cr.pid, "unreadable", why);
+			snprintf(reason, sizeof reason, "getsockopt SO_PEERSEC failed (%s)", strerror(errno));
+			refuse(fd, cr.pid, "unreadable", reason);
 			continue;
 		}
 		if (strcmp(ctx, POWER_CTX)) {
 			refuse(fd, cr.pid, ctx, "context is not " POWER_CTX);
 			continue;
 		}
-		int in_sandbox = peer_sandbox(cr.pid, why, sizeof why) == 0;
+		int in_sandbox = peer_sandbox(cr.pid, reason, sizeof reason) == 0;
 		if (!peer_allowed(ctx, in_sandbox)) {
-			refuse(fd, cr.pid, ctx, why);
+			refuse(fd, cr.pid, ctx, reason);
 			continue;
 		}
 		if (*nclients >= MAX_CLIENTS) {
@@ -1301,9 +1301,9 @@ static void test_peer(void)
 	trim_ctx(c);
 	CHECK(c[0] == 0, "trim_ctx(\" \") == \"\"");
 
-	char why[256] = "";
-	CHECK(peer_sandbox((int)getpid(), why, sizeof why) == -1 && strstr(why, "host pid namespace"), "peer_sandbox(getpid()) == -1 && why has host pid namespace why='%s'", why);
-	CHECK(peer_sandbox(0x7ffffff0, why, sizeof why) == -1 && strstr(why, "failed to read"), "peer_sandbox(0x7ffffff0) == -1 && why has failed to read why='%s'", why);
+	char reason[256] = "";
+	CHECK(peer_sandbox((int)getpid(), reason, sizeof reason) == -1 && strstr(reason, "host pid namespace"), "peer_sandbox(getpid()) == -1 && reason has host pid namespace why='%s'", reason);
+	CHECK(peer_sandbox(0x7ffffff0, reason, sizeof reason) == -1 && strstr(reason, "failed to read"), "peer_sandbox(0x7ffffff0) == -1 && reason has failed to read why='%s'", reason);
 }
 
 // create a file and write text

@@ -98,8 +98,8 @@ push() {
         log "push seq=$_pseq attempt=$_try/$TRIES result=refused code=$_result ($_data)$_shown"
         return 1 ;;
       "")
-        _why=$(printf '%s\n' "$_out" | grep -m1 -o 'RHIZO_PROBE_[A-Z_]*' || true)
-        log "push seq=$_pseq attempt=$_try/$TRIES result=no-reply probe_rc=$_rc ${_why:-no-broadcast-result}" ;;
+        _reason=$(printf '%s\n' "$_out" | grep -m1 -o 'RHIZO_PROBE_[A-Z_]*' || true)
+        log "push seq=$_pseq attempt=$_try/$TRIES result=no-reply probe_rc=$_rc ${_reason:-no-broadcast-result}" ;;
       0)
         log "push seq=$_pseq attempt=$_try/$TRIES result=not-received code=0" ;;
       *)

@@ -645,7 +645,7 @@ GAPPS_REQUIRED = ("priv-app/GmsCore/GmsCore.apk",
                   "priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
                   "priv-app/Phonesky/Phonesky.apk",
                   "etc/permissions/gapps-rhizo.xml")
-GAPPS_REFUSAL = "no valid Google apps payload for {release} ({why})"
+GAPPS_REFUSAL = "no valid Google apps payload for {release} ({reason})"
 _MANIFEST_ROW = re.compile(r"([^\t]+)\t([0-9]+)\t([0-9a-f]{64})")
 _REASON_BAD = re.compile(r"[^A-Za-z0-9_.:=,/@-]")
 _COPY_CHUNK = 1 << 20
@@ -755,35 +755,35 @@ def _make_dirs(upper, rel, made_dirs):
             made_dirs.append(path)
 
 
-def _reason(why):
-    """return why with _REASON_BAD characters replaced and at most 160 characters"""
-    return _REASON_BAD.sub("_", why)[:160]
+def _reason(reason):
+    """return reason with _REASON_BAD characters replaced and at most 160 characters"""
+    return _REASON_BAD.sub("_", reason)[:160]
 
 
 def _stage_payload(payload, upper, lower, vendor_file_contexts_path, contexts, required=()):
     """copy a payload's verified manifest files into upper"""
-    entries, why = _payload_entries(payload, lower, contexts, required)
-    if why:
-        return why
+    entries, reason = _payload_entries(payload, lower, contexts, required)
+    if reason:
+        return reason
     made_dirs, made_files = [], []
     for rel, size, digest in entries:
         try:
             _make_dirs(upper, rel, made_dirs)
         except OSError:
-            why = f"upper-collision:{rel}"
+            reason = f"upper-collision:{rel}"
             break
-        why = _copy_verified(os.path.join(payload, rel), os.path.join(upper, rel), size, digest, made_files)
-        if why:
-            why = f"{why}:{rel}"
+        reason = _copy_verified(os.path.join(payload, rel), os.path.join(upper, rel), size, digest, made_files)
+        if reason:
+            reason = f"{reason}:{rel}"
             break
-    if why:
+    if reason:
         for path in reversed(made_files):
             try: os.unlink(path)
             except OSError: pass
         for path in reversed(made_dirs):
             try: os.rmdir(path)
             except OSError: pass
-        return why
+        return reason
     with open(vendor_file_contexts_path, "a") as f:
         f.write("".join(f"{c} {PAYLOAD_LABEL}\n" for c in contexts))
     return None
@@ -795,16 +795,16 @@ def stage_aurora():
     if not policy.allows("apps.aurora"):
         kmsg("RHIZO_MARKER aurora=off")
         return False
-    payload, why = payload_dir(core.AURORA_ROOT)
-    if why == "missing":
+    payload, reason = payload_dir(core.AURORA_ROOT)
+    if reason == "missing":
         kmsg(f"RHIZO_MARKER aurora=absent root={core.AURORA_ROOT}")
         return False
     if payload is not None:
-        why = _stage_payload(payload, f"{RUN_ROOT}/product_upper", f"{core.GSI}/product",
+        reason = _stage_payload(payload, f"{RUN_ROOT}/product_upper", f"{core.GSI}/product",
                              f"{RUN_ROOT}/vendor/etc/selinux/vendor_file_contexts",
                              AURORA_CONTEXTS, AURORA_REQUIRED)
-    if why:
-        kmsg(f"RHIZO_MARKER aurora=refused:{_reason(why)} root={core.AURORA_ROOT}")
+    if reason:
+        kmsg(f"RHIZO_MARKER aurora=refused:{_reason(reason)} root={core.AURORA_ROOT}")
         return False
     kmsg(f"RHIZO_MARKER aurora=staged dir={payload}")
     return True
@@ -816,16 +816,16 @@ def stage_gapps():
         kmsg("RHIZO_MARKER gapps=off")
         return None
     release = core.RHIZO_RELEASE
-    payload, why = payload_dir(os.path.join(core.GAPPS_ROOT, release))
+    payload, reason = payload_dir(os.path.join(core.GAPPS_ROOT, release))
     if payload is not None:
-        why = _stage_payload(payload, f"{RUN_ROOT}/product_upper", f"{core.GSI}/product",
+        reason = _stage_payload(payload, f"{RUN_ROOT}/product_upper", f"{core.GSI}/product",
                              f"{RUN_ROOT}/vendor/etc/selinux/vendor_file_contexts",
                              GAPPS_CONTEXTS, GAPPS_REQUIRED)
-    if why:
-        why = _reason(why)
-        kmsg(f"RHIZO_MARKER gapps=refused:{why} release={release}")
-        kmsg(GAPPS_REFUSAL.format(release=release, why=why))
-        return _reason(f"gapps:{release}:{why}")
+    if reason:
+        reason = _reason(reason)
+        kmsg(f"RHIZO_MARKER gapps=refused:{reason} release={release}")
+        kmsg(GAPPS_REFUSAL.format(release=release, reason=reason))
+        return _reason(f"gapps:{release}:{reason}")
     kmsg(f"RHIZO_MARKER gapps=staged release={release} dir={payload}")
     return None
 

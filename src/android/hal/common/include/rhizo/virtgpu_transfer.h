@@ -13,9 +13,9 @@
 namespace rhizo {
 
 // print "virtgpu context_init unavailable (why)" to stderr from a static initializer
-inline void NoteNoContextInit(const char* why) {
+inline void NoteNoContextInit(const char* reason) {
   static const bool logged = [&] {
-    dprintf(2, "virtgpu context_init unavailable (%s)\n", why);
+    dprintf(2, "virtgpu context_init unavailable (%s)\n", reason);
     return true;
   }();
   (void)logged;

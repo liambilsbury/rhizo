@@ -1842,7 +1842,7 @@ class RhizoComposerClient : public BnComposerClient {
 
   // return the device-composed layer id
   int64_t DeviceCandidate(DisplayState& ds) {
-    auto refuse = [&](const char* why) { ds.deviceReason = why; ds.deviceRefusals[why]++; return -1; };
+    auto refuse = [&](const char* reason) { ds.deviceReason = reason; ds.deviceRefusals[reason]++; return -1; };
     if (!composerDeviceEnabled()) return refuse("disabled");
     if (!ds.waylandBacked) return refuse("headless");
     if (ds.readback.fd >= 0) return refuse("readback-armed");
@@ -1950,12 +1950,12 @@ class RhizoComposerClient : public BnComposerClient {
 
   // crop a frame to the configured window below the caption
   static void FreeformConfiguredCropLocked(DisplayState& ds, rhizo::WaylandFrame* f, int32_t captionPx,
-                                           const char* why) {
+                                           const char* reason) {
     if (ds.taskW <= 0 || ds.taskH <= 0 || f->width < ds.taskW || f->height < captionPx + ds.taskH) return;
     if (resizeTraceEnabled() &&
         (ds.cropX != 0 || ds.cropY != captionPx || ds.cropW != ds.taskW || ds.cropH != ds.taskH)) {
       klogf("CROP_TRACE display %lld %dx%d src=0,%d %dx%d configured (%s) layers=%zu", static_cast<long long>(ds.id),
-            f->width, f->height, captionPx, ds.taskW, ds.taskH, why, ds.layers.size());
+            f->width, f->height, captionPx, ds.taskW, ds.taskH, reason, ds.layers.size());
     }
     ds.cropX = 0;
     ds.cropY = captionPx;

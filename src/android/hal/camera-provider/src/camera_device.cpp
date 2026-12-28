@@ -254,9 +254,9 @@ ScopedAStatus CameraSession::configureStreamsV2(const device::StreamConfiguratio
 ScopedAStatus CameraSession::configure(const device::StreamConfiguration& config,
                                        std::vector<device::HalStream>* out) {
   out->clear();
-  std::string why = CheckStreams(ctx_->shape, config);
-  if (!why.empty()) {
-    klogf("camera %s configureStreams returned ILLEGAL_ARGUMENT (%s)", ctx_->id.c_str(), why.c_str());
+  std::string reason = CheckStreams(ctx_->shape, config);
+  if (!reason.empty()) {
+    klogf("camera %s configureStreams returned ILLEGAL_ARGUMENT (%s)", ctx_->id.c_str(), reason.c_str());
     return Error(Status::ILLEGAL_ARGUMENT);
   }
   std::unique_lock<std::mutex> lk(mu_);
@@ -695,9 +695,9 @@ void CameraSession::complete(Request& r, const std::vector<bool>& fenceOk) {
 }
 
 // return the buffers of r unfilled with ERROR_REQUEST
-void CameraSession::fail(Request& r, const char* why) {
+void CameraSession::fail(Request& r, const char* reason) {
   if (failures_++ % 100 == 0) {
-    klogf("camera %s frame %d failed (%s), %llu failures", ctx_->id.c_str(), r.frameNumber, why,
+    klogf("camera %s frame %d failed (%s), %llu failures", ctx_->id.c_str(), r.frameNumber, reason,
           static_cast<unsigned long long>(failures_));
   }
   std::vector<device::NotifyMsg> msgs;

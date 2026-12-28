@@ -196,7 +196,7 @@ VAImageFormat SemiPlanarFormat(bool ten_bit) {
 }
 
 // check a VPP conversion against the CPU on test strips
-bool Prove(VADisplay dpy, const Case& c, std::string* why) {
+bool Prove(VADisplay dpy, const Case& c, std::string* reason) {
   const uint32_t w = 64, h = 64;
   const bool yuv_src = c.yuv_to_rgb;
   const int bps = c.ten_bit ? 2 : 1;
@@ -215,7 +215,7 @@ bool Prove(VADisplay dpy, const Case& c, std::string* why) {
   const uint32_t strip_w = w / strips;
   do {
     if (src == VA_INVALID_SURFACE || dst == VA_INVALID_SURFACE) {
-      *why = "vaCreateSurfaces failed";
+      *reason = "vaCreateSurfaces failed";
       break;
     }
     if (vaCreateImage(dpy, &in_fmt, w, h, &in) != VA_STATUS_SUCCESS) break;
@@ -230,7 +230,7 @@ bool Prove(VADisplay dpy, const Case& c, std::string* why) {
       for (uint32_t r = 0; r < h / 2; r++) memset(q + out.offsets[1] + r * out.pitches[1], 200, w);
       vaUnmapBuffer(dpy, out.buf);
       if (vaPutImage(dpy, dst, out.image_id, 0, 0, w, h, 0, 0, w, h) != VA_STATUS_SUCCESS) {
-        *why = "vaPutImage of the destination failed";
+        *reason = "vaPutImage of the destination failed";
         break;
       }
     }
@@ -261,14 +261,14 @@ bool Prove(VADisplay dpy, const Case& c, std::string* why) {
     }
     vaUnmapBuffer(dpy, in.buf);
     if (vaPutImage(dpy, src, in.image_id, 0, 0, w, h, 0, 0, w, h) != VA_STATUS_SUCCESS) {
-      *why = "vaPutImage failed";
+      *reason = "vaPutImage failed";
       break;
     }
     Vpp vpp;
     VARectangle rect{0, 0, static_cast<uint16_t>(w), static_cast<uint16_t>(h)};
     VppColor color{VppMatrixCode(c.matrix), yuv_src ? c.full_range : true, yuv_src ? true : c.full_range};
     if (vpp.Run(dpy, src, rect, dst, rect, color) != Status::kOk) {
-      *why = "Vpp::Run failed";
+      *reason = "Vpp::Run failed";
       break;
     }
     if (!have_out) {
@@ -276,7 +276,7 @@ bool Prove(VADisplay dpy, const Case& c, std::string* why) {
       have_out = true;
     }
     if (vaGetImage(dpy, dst, 0, 0, w, h, out.image_id) != VA_STATUS_SUCCESS) {
-      *why = "vaGetImage failed";
+      *reason = "vaGetImage failed";
       break;
     }
     if (vaMapBuffer(dpy, out.buf, &map) != VA_STATUS_SUCCESS || !map) break;
@@ -315,7 +315,7 @@ bool Prove(VADisplay dpy, const Case& c, std::string* why) {
       for (int i = 0; i < 3; i++) ok = ok && abs(got[i] - want[i]) <= tol;
       snprintf(line, sizeof(line), "%s(%d,%d,%d) expected (%d,%d,%d)", k ? " " : "", got[0], got[1], got[2], want[0],
                want[1], want[2]);
-      *why += line;
+      *reason += line;
     }
     vaUnmapBuffer(dpy, out.buf);
   } while (false);
@@ -333,14 +333,14 @@ bool Proved(VADisplay dpy, const Case& c) {
   std::lock_guard<std::mutex> lock(mutex);
   auto it = verdicts->find(c.Key());
   if (it != verdicts->end()) return it->second;
-  std::string why;
-  bool ok = Prove(dpy, c, &why);
+  std::string reason;
+  bool ok = Prove(dpy, c, &reason);
   (*verdicts)[c.Key()] = ok;
   if (ok) {
-    Logf("VPP self-check %s %s ok", c.Name().c_str(), why.c_str());
+    Logf("VPP self-check %s %s ok", c.Name().c_str(), reason.c_str());
   } else {
     LogErrorf("VPP self-check %s %s failed", c.Name().c_str(),
-              why.empty() ? "no pixels read" : why.c_str());
+              reason.empty() ? "no pixels read" : reason.c_str());
   }
   return ok;
 }

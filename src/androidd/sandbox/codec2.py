@@ -194,9 +194,9 @@ def parse_probe(text):
         return None, "output-too-many-components"
     kept, rejected, seen = [], [], set()
     for raw in doc["components"]:
-        comp, why = _component(raw)
+        comp, reason = _component(raw)
         if comp is None:
-            rejected.append(why)
+            rejected.append(reason)
         elif comp["name"] in seen:
             rejected.append(f"{comp['name']} is listed twice")
         else:
@@ -579,16 +579,16 @@ def _log_probe(text):
 
 def decide(policy, render_node, run=subprocess.run, **refusal_args):
     """return the checked and measured components and a refusal reason"""
-    why = refusal(policy, **refusal_args)
-    if why:
-        return None, why
+    reason = refusal(policy, **refusal_args)
+    if reason:
+        return None, reason
     if not render_node:
         return None, "no-render-node"
-    text, why = run_probe(render_node, payload=refusal_args.get("payload"), run=run)
-    if why:
-        return None, why
+    text, reason = run_probe(render_node, payload=refusal_args.get("payload"), run=run)
+    if reason:
+        return None, reason
     _log_probe(text)
-    components, why = checked_components(text)
+    components, reason = checked_components(text)
     if components:
         try:
             measurements = performance(text, render_node, payload=refusal_args.get("payload"), run=run)
@@ -601,7 +601,7 @@ def decide(policy, render_node, run=subprocess.run, **refusal_args):
         except Exception as e:  # noqa: BLE001
             attach_measurements(components, None)
             kmsg(f"codec2 performance failed ({e!r})")
-    return components, why
+    return components, reason
 
 
 def _sha256(path):
@@ -699,25 +699,25 @@ def performance(text, render_node, payload=None, run=subprocess.run, cache=None,
         kmsg("codec2 performance cache hit")
         return cached.get("measurements")
     t0 = now()
-    clips, clips_why = measure_clips(payload)
+    clips, clips_reason = measure_clips(payload)
     if not clips:
-        kmsg(f"codec2 performance skipped VP9 and AV1 ({clips_why})")
-    out, why = run_probe(render_node, payload=payload, run=run, timeout=MEASURE_TIMEOUT_S,
+        kmsg(f"codec2 performance skipped VP9 and AV1 ({clips_reason})")
+    out, reason = run_probe(render_node, payload=payload, run=run, timeout=MEASURE_TIMEOUT_S,
                          extra=("--measure", "--measure-budget-ms", str(MEASURE_BUDGET_MS))
                          + (("--measure-clips", clips) if clips else ()))
     ms = int((now() - t0) * 1000)
     measurements = None
-    if not why:
+    if not reason:
         try:
             measured = json.loads(out)
             measurements = measured.get("measurements") if isinstance(measured, dict) else None
         except ValueError:
             pass
         if not isinstance(measurements, dict):
-            why = "no-measurements"
-    if why:
-        kmsg(f"codec2 performance measurement failed after {ms} ms ({why})")
-        _write_cache({"key": key, "failed": why, "ms": ms, "at": int(now())}, cache)
+            reason = "no-measurements"
+    if reason:
+        kmsg(f"codec2 performance measurement failed after {ms} ms ({reason})")
+        _write_cache({"key": key, "failed": reason, "ms": ms, "at": int(now())}, cache)
         return None
     kmsg(f"codec2 performance ms={ms} probe_ms={measurements.get('elapsed_ms')} "
          f"complete={'1' if measurements.get('complete') else '0'} "
@@ -734,12 +734,12 @@ def performance(text, render_node, payload=None, run=subprocess.run, cache=None,
 def checked_components(text):
     """return the probe components when xml_problems() is empty"""
     try:
-        parsed, why = parse_probe(text)
-        if why:
-            return None, f"probe-{why}"
+        parsed, reason = parse_probe(text)
+        if reason:
+            return None, f"probe-{reason}"
         components, rejected = parsed
-        for reason in rejected:
-            kmsg(f"codec2 probe rejected component {reason}")
+        for rejection in rejected:
+            kmsg(f"codec2 probe rejected component {rejection}")
         if not components:
             return None, "no-components"
         problems = xml_problems(media_codecs_xml(components), components)
@@ -758,10 +758,10 @@ def plan(policy=None, run=subprocess.run):
     render = None
     if policy.allows("devices.dri") and not core.software_rendering():
         render = rootfs.host_dri_sources().get("renderD128")
-    components, why = decide(policy, render, run=run)
+    components, reason = decide(policy, render, run=run)
     core.set_codec2_components(components)
-    if why:
-        kmsg(f"RHIZO_MARKER codec2_refused={why}")
+    if reason:
+        kmsg(f"RHIZO_MARKER codec2_refused={reason}")
         return False
     kmsg(f"RHIZO_MARKER codec2=armed components={','.join(c['name'] for c in components)}")
     return True

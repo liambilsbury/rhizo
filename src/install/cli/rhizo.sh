@@ -871,23 +871,23 @@ do_reset() {
     || die "prepare.sh printed no line matching $ok_marker"
 
   systemctl start "$unit" || die "systemctl start $unit failed"
-  await_android_boot reset || die "$ANDROID_BOOT_WHY"
+  await_android_boot reset || die "$ANDROID_BOOT_REASON"
 
   echo "RHIZO_RESET ok"
 }
 
-ANDROID_BOOT_WHY=""
+ANDROID_BOOT_REASON=""
 # wait for the instance's sys.boot_completed after a start
 await_android_boot() {
   local unit await="$INSTALL_DIR/prepare/await-boot-completed.py"
   unit=$(instance_unit "$RHIZO_SANDBOX_ID")
-  ANDROID_BOOT_WHY=""
+  ANDROID_BOOT_REASON=""
   if ! /usr/bin/python3 "$await" --instance "$RHIZO_SANDBOX_ID" --timeout 300; then
-    ANDROID_BOOT_WHY="no sys.boot_completed within 300s of the $1"
+    ANDROID_BOOT_REASON="no sys.boot_completed within 300s of the $1"
     return 1
   fi
   if ! wait_boot_completed "$RHIZO_SANDBOX_ID" 300; then
-    ANDROID_BOOT_WHY="no sys.boot_completed=1 from $unit within 300s"
+    ANDROID_BOOT_REASON="no sys.boot_completed=1 from $unit within 300s"
     return 1
   fi
 }
@@ -896,19 +896,19 @@ await_android_boot() {
 await_android_enforcing() {
   local unit m verdict="" deadline=$((SECONDS + ${1:-120}))
   unit=$(instance_unit "$RHIZO_SANDBOX_ID")
-  m=$(selinux_mode) || { ANDROID_BOOT_WHY="selinux_mode failed"; return 1; }
+  m=$(selinux_mode) || { ANDROID_BOOT_REASON="selinux_mode failed"; return 1; }
   [[ "$m" == namespace ]] || return 0
   while :; do
-    verdict=$(start_verdict "$unit") || { ANDROID_BOOT_WHY="start_verdict $unit failed"; return 1; }
+    verdict=$(start_verdict "$unit") || { ANDROID_BOOT_REASON="start_verdict $unit failed"; return 1; }
     if [[ "$verdict" == refused:* ]]; then
-      ANDROID_BOOT_WHY="SELinux namespace start refused (${verdict#refused:})"
+      ANDROID_BOOT_REASON="SELinux namespace start refused (${verdict#refused:})"
       return 1
     fi
     start_verdict_ok "$verdict" && return 0
     (( SECONDS < deadline )) || break
     sleep 2
   done
-  ANDROID_BOOT_WHY="sys.boot_completed=1 with SELinux namespace verdict '${verdict:-<none>}', not enforced"
+  ANDROID_BOOT_REASON="sys.boot_completed=1 with SELinux namespace verdict '${verdict:-<none>}', not enforced"
   return 1
 }
 
@@ -916,11 +916,11 @@ await_android_enforcing() {
 start_android_enforcing() {
   local unit
   unit=$(instance_unit "$RHIZO_SANDBOX_ID")
-  ANDROID_BOOT_WHY=""
+  ANDROID_BOOT_REASON=""
   [[ -r "$INSTALL_DIR/prepare/await-boot-completed.py" ]] \
-    || { ANDROID_BOOT_WHY="no $INSTALL_DIR/prepare/await-boot-completed.py"; return 1; }
+    || { ANDROID_BOOT_REASON="no $INSTALL_DIR/prepare/await-boot-completed.py"; return 1; }
   if ! systemctl start "$unit"; then
-    ANDROID_BOOT_WHY="$(policy_refusal_note "$unit")systemctl start $unit failed (ActiveState=$(systemctl is-active "$unit" 2>/dev/null))"
+    ANDROID_BOOT_REASON="$(policy_refusal_note "$unit")systemctl start $unit failed (ActiveState=$(systemctl is-active "$unit" 2>/dev/null))"
     return 1
   fi
   await_android_boot start || return 1
@@ -931,8 +931,8 @@ start_android_enforcing() {
 restart_android() {
   local unit
   unit=$(instance_unit "$RHIZO_SANDBOX_ID")
-  ANDROID_BOOT_WHY=""
-  systemctl stop "$unit" || { ANDROID_BOOT_WHY="systemctl stop $unit failed"; return 1; }
+  ANDROID_BOOT_REASON=""
+  systemctl stop "$unit" || { ANDROID_BOOT_REASON="systemctl stop $unit failed"; return 1; }
   start_android_enforcing
 }
 
@@ -1061,12 +1061,12 @@ cmd_gsi() {
 
 # print the mode helper's refusal reason and sentence
 mode_refusal() {
-  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") out mode why rc=0
+  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") out mode reason rc=0
   out=$("$helper" "${env[@]}" --mode-and-why) || rc=$?
   if (( rc != 0 )); then printf '%s --mode-and-why failed with exit status %d\n' "$helper" "$rc"; return 2; fi
-  IFS=$'\t' read -r mode why <<<"$out"
+  IFS=$'\t' read -r mode reason <<<"$out"
   [[ "$mode" == refuse:* ]] || return 1
-  printf '%s\n%s\n' "${mode#refuse:}" "${why:-$helper printed no reason}"
+  printf '%s\n%s\n' "${mode#refuse:}" "${reason:-$helper printed no reason}"
 }
 
 # print the pending Rhizo kernel release
@@ -1504,9 +1504,9 @@ policy_refusal_reason() {
 
 # print the policy refusal sentence
 policy_refusal_note() {
-  local why verdict
-  why=$(policy_refusal_reason)
-  [[ -n "$why" ]] && printf "policy refused on the current boot with reason=%s. " "$why"
+  local reason verdict
+  reason=$(policy_refusal_reason)
+  [[ -n "$reason" ]] && printf "policy refused on the current boot with reason=%s. " "$reason"
   if [[ -n "${1:-}" ]]; then
     verdict=$(start_verdict "$1") || { printf "start_verdict failed. "; return 0; }
   else
@@ -1826,7 +1826,7 @@ check_selinuxfs() {
 }
 # check the host render node
 check_render_node() {
-  local line why dri
+  local line reason dri
   dri=$(read_dri 2>/dev/null) || dri=True
   if [[ "$dri" == Error:* ]]; then
     report render-node fail "failed to read devices.dri (${dri#Error: }), gpu_driver_refused=host-policy-error"
@@ -1837,8 +1837,8 @@ check_render_node() {
     return
   fi
   if ! line=$(bash "$GPU_RESOLVER" --node --env-file "$ETC_RHIZO/androidd.env" 2>/dev/null); then
-    why=$(bash "$GPU_RESOLVER" --node --env-file "$ETC_RHIZO/androidd.env" 2>&1 >/dev/null | tail -1)
-    report render-node fail "${why#*detect-gpu-driver: }, devices.dri is on"
+    reason=$(bash "$GPU_RESOLVER" --node --env-file "$ETC_RHIZO/androidd.env" 2>&1 >/dev/null | tail -1)
+    report render-node fail "${reason#*detect-gpu-driver: }, devices.dri is on"
   elif [[ -c "${line%% *}" ]]; then report render-node ok "${line%% *} (${line##* })"
   else report render-node fail "no ${line%% *}, devices.dri is on"; fi
 }
@@ -1861,16 +1861,16 @@ check_swap() {
 }
 # log a bootloader read failure
 bootloader_unread() {
-  local why="${2//$'\n'/; }"
+  local reason="${2//$'\n'/; }"
   if (( $1 == 2 && EUID != 0 )); then
-    report bootloader warn "$why"
+    report bootloader warn "$reason"
   else
-    report bootloader fail "$why"
+    report bootloader fail "$reason"
   fi
 }
 # check the bootloader for rhizo cmdline tokens
 check_bootloader() {
-  local kind tokens gen missing over rtok eff src why=""
+  local kind tokens gen missing over rtok eff src reason=""
   kind=$(bootloader_kind 2>&1) || { bootloader_unread $? "$kind"; return; }
   tokens=$(bootloader_rhizo_tokens "$kind" 2>&1) || { bootloader_unread $? "$tokens"; return; }
   if [[ -z "$tokens" ]]; then
@@ -1886,11 +1886,11 @@ check_bootloader() {
       [[ -n "$rtok" ]] || continue
       src=$(bootloader_token_source "$kind" "$eff" 2>&1) || { bootloader_unread $? "$src"; return; }
       [[ -n "$src" ]] || src="the host configuration"
-      why+="${why:+ and }$(bl_override_why "$rtok" "$eff" "$src")"
+      reason+="${reason:+ and }$(bl_override_reason "$rtok" "$eff" "$src")"
     done <<<"$over"
   fi
-  if [[ -z "$why" ]]; then report bootloader ok "$kind $gen has the rhizo cmdline tokens"
-  else report bootloader warn "$kind $gen has the rhizo cmdline tokens, ${why//$'\n'/ and }"; fi
+  if [[ -z "$reason" ]]; then report bootloader ok "$kind $gen has the rhizo cmdline tokens"
+  else report bootloader warn "$kind $gen has the rhizo cmdline tokens, ${reason//$'\n'/ and }"; fi
 }
 # check whether selinux is the active LSM
 check_selinux_active() {
@@ -1912,8 +1912,8 @@ check_selinux_active() {
 
 # check the SELinux namespace mode state
 check_selinux_namespace() {
-  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") mode why
-  IFS=$'\t' read -r mode why <<<"$("$helper" "${env[@]}" --mode-and-why)"
+  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") mode reason
+  IFS=$'\t' read -r mode reason <<<"$("$helper" "${env[@]}" --mode-and-why)"
   case "$mode" in
     namespace)
       report selinux-active ok "SELinux namespace mode, kernel $(uname -r), Landlock ABI $("$helper" --landlock-abi)"
@@ -1925,9 +1925,9 @@ check_selinux_namespace() {
         report host-selinux warn "$helper --host-state exited $host_rc${host_state:+ printing '$host_state'}"
       fi ;;
     refuse:kernel-has-no-selinux-namespaces)
-      report selinux-active warn "$why ($mode)" ;;
+      report selinux-active warn "$reason ($mode)" ;;
     *)
-      report selinux-active fail "${why:-$helper printed no reason} (${mode:-$helper printed no mode})" ;;
+      report selinux-active fail "${reason:-$helper printed no reason} (${mode:-$helper printed no mode})" ;;
   esac
 }
 
@@ -2359,11 +2359,11 @@ refuse_start_without_setup() {
 
 # check the SELinux mode helper result
 refuse_start_without_mode() {
-  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") out mode why
+  local helper="$LIB_DIR/rhizo-selinux-mode" env=(--env-file "$ETC_RHIZO/androidd.env") out mode reason
   out=$("$helper" "${env[@]}" --mode-and-why) || app_fail "$helper --mode-and-why failed with exit status $?"
-  IFS=$'\t' read -r mode why <<<"$out"
+  IFS=$'\t' read -r mode reason <<<"$out"
   [[ "$mode" == refuse:* ]] || return 0
-  app_fail "${why:-$helper printed no reason} ($mode)"
+  app_fail "${reason:-$helper printed no reason} ($mode)"
 }
 
 # print RHIZO_PERMISSIVE from the instance env files
@@ -2629,11 +2629,11 @@ android_running() { [[ -n "$(sandbox_init_pid)" ]]; }
 stdin_is_terminal() { [[ -t 0 ]]; }
 
 # print a gapps refusal and exit 1
-gapps_refuse() { local why="$1"; shift; log "$*"; echo "RHIZO_GAPPS_REFUSED reason=$why"; exit 1; }
+gapps_refuse() { local reason="$1"; shift; log "$*"; echo "RHIZO_GAPPS_REFUSED reason=$reason"; exit 1; }
 # print a gapps failure and exit 1
-gapps_fail() { local why="$1"; shift; log "$*"; echo "RHIZO_GAPPS_FAILED reason=$why"; exit 1; }
+gapps_fail() { local reason="$1"; shift; log "$*"; echo "RHIZO_GAPPS_FAILED reason=$reason"; exit 1; }
 # print an aurora failure and exit 1
-aurora_fail() { local why="$1"; shift; log "$*"; echo "RHIZO_AURORA_FAILED reason=$why"; exit 1; }
+aurora_fail() { local reason="$1"; shift; log "$*"; echo "RHIZO_AURORA_FAILED reason=$reason"; exit 1; }
 
 # append a line to the apps log
 gapps_log() {
@@ -2720,7 +2720,7 @@ gapps_rollback() {
   log "gapps trial failed ($2)"
   rm -f "$GAPPS_STATE/enabled" \
     || log "failed to remove $GAPPS_STATE/enabled"
-  restart_android || log "restart_android failed ($ANDROID_BOOT_WHY)"
+  restart_android || log "restart_android failed ($ANDROID_BOOT_REASON)"
   echo "RHIZO_GAPPS_FAILED reason=$1"
   exit 1
 }
@@ -2740,7 +2740,7 @@ compile_gapps() {
 
 # fetch, stage and start Google's apps
 cmd_gapps_enable() {
-  local assume=0 pins release rc why="" detail="" missing p listed
+  local assume=0 pins release rc reason="" detail="" missing p listed
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --yes|-y) assume=1; shift ;;
@@ -2775,19 +2775,19 @@ cmd_gapps_enable() {
     return 0
   fi
   if ! restart_android; then
-    why=boot; detail=$ANDROID_BOOT_WHY
+    reason=boot; detail=$ANDROID_BOOT_REASON
   elif ! listed=$(listed_packages "${GAPPS_PACKAGES[@]}"); then
-    why=probe; detail="pm list packages failed"
+    reason=probe; detail="pm list packages failed"
   else
     missing=""
     for p in "${GAPPS_PACKAGES[@]}"; do grep -qxF "$p" <<<"$listed" || missing+=" $p"; done
     if [[ -n "$missing" ]]; then
-      why=packages-missing; detail="pm list packages has no$missing"
+      reason=packages-missing; detail="pm list packages has no$missing"
     elif ! gms_running 60; then
-      why=gms-not-running; detail="no com.google.android.gms process within 60s of the boot"
+      reason=gms-not-running; detail="no com.google.android.gms process within 60s of the boot"
     fi
   fi
-  [[ -z "$why" ]] || gapps_rollback "$why" "$detail"
+  [[ -z "$reason" ]] || gapps_rollback "$reason" "$detail"
   compile_gapps
   echo "RHIZO_GAPPS_ENABLED release=$release"
 }
@@ -2804,26 +2804,26 @@ host_denied() {
 gsf_id_from_copy() {
   local db="$1" tmp out rc=0 f err
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/rhizo-gsf.XXXXXX") \
-    || { GSF_READ_WHY="mktemp -d failed"; return 1; }
+    || { GSF_READ_REASON="mktemp -d failed"; return 1; }
   chmod 0700 "$tmp"
   for f in "" -wal -shm; do
     [[ -f "$db$f" ]] || continue
     if ! err=$(cp -- "$db$f" "$tmp/gservices.db$f" 2>&1); then
       [[ "$err" == *"Permission denied"* ]] && rc=3
-      GSF_READ_WHY="failed to copy $db$f ($err)"
+      GSF_READ_REASON="failed to copy $db$f ($err)"
     fi
   done
   if (( rc == 0 )) && [[ ! -s "$tmp/gservices.db" ]]; then
     rc=4
-    GSF_READ_WHY="$tmp/gservices.db is empty"
+    GSF_READ_REASON="$tmp/gservices.db is empty"
   fi
   if (( rc == 0 )); then
     out=$(/usr/bin/python3 -I "$(apps_dir)/store_payload.py" gsf-id "$tmp" 2>&1); rc=$?
     if (( rc == 0 )); then
       read -r GSF_ID_DEC GSF_ID_HEX <<<"$(grep -E '^-?[0-9]+ [0-9a-f]+$' <<<"$out" | tail -1)"
-      [[ "$GSF_ID_DEC" =~ ^-?[0-9]+$ ]] || { rc=1; GSF_READ_WHY="store_payload.py gsf-id printed '${out:0:200}', not '<decimal> <hex>'"; }
+      [[ "$GSF_ID_DEC" =~ ^-?[0-9]+$ ]] || { rc=1; GSF_READ_REASON="store_payload.py gsf-id printed '${out:0:200}', not '<decimal> <hex>'"; }
     elif (( rc != 2 )); then
-      GSF_READ_WHY="store_payload.py gsf-id failed with exit status $rc (${out:0:200})"
+      GSF_READ_REASON="store_payload.py gsf-id failed with exit status $rc (${out:0:200})"
       rc=1
     fi
   fi
@@ -2832,12 +2832,12 @@ gsf_id_from_copy() {
   return "$rc"
 }
 
-GSF_READ_WHY=""
+GSF_READ_REASON=""
 # wait for the GSF database's android id
 read_gsf_id() {
   local timeout="$1" deadline db rel rc mode=""
   deadline=$((SECONDS + timeout))
-  GSF_ID_DEC="" GSF_ID_HEX="" GSF_READ_WHY=""
+  GSF_ID_DEC="" GSF_ID_HEX="" GSF_READ_REASON=""
   mode=$(selinux_mode 2>/dev/null)
   while :; do
     for rel in "${GAPPS_GSF_DBS[@]}"; do
@@ -2848,30 +2848,30 @@ read_gsf_id() {
         (( rc == 3 )) && return 3
         if (( rc == 4 )) && [[ "$mode" == host ]]; then return 3; fi
       elif host_denied "$db"; then
-        GSF_READ_WHY="stat of $db failed with Permission denied"
+        GSF_READ_REASON="stat of $db failed with Permission denied"
         return 3
       fi
     done
     (( SECONDS < deadline )) || break
     sleep 3
   done
-  [[ -z "$GSF_READ_WHY" ]] || log "$GSF_READ_WHY"
+  [[ -z "$GSF_READ_REASON" ]] || log "$GSF_READ_REASON"
   GSF_ID_DEC="" GSF_ID_HEX=""
   return 1
 }
 
 # print a registration failure and exit 1
-register_fail() { local why="$1"; shift; log "$*"; echo "RHIZO_GAPPS_REGISTER_FAILED reason=$why"; exit 1; }
+register_fail() { local reason="$1"; shift; log "$*"; echo "RHIZO_GAPPS_REGISTER_FAILED reason=$reason"; exit 1; }
 
 # exit 1 with the GSF ID read failure
 register_unreadable() {
   local mode
   mode=$(selinux_mode 2>/dev/null)
-  [[ -z "$GSF_READ_WHY" ]] || log "$GSF_READ_WHY"
+  [[ -z "$GSF_READ_REASON" ]] || log "$GSF_READ_REASON"
   if [[ "$mode" == host ]]; then
     register_fail host-mode-unreadable "failed to read gservices.db in host SELinux mode"
   fi
-  register_fail unreadable "failed to read gservices.db under $RUN_ROOT/data/data (${GSF_READ_WHY:-denied})"
+  register_fail unreadable "failed to read gservices.db under $RUN_ROOT/data/data (${GSF_READ_REASON:-denied})"
 }
 
 # set DESKTOP_RUN_USER and DESKTOP_RUN_ENV
@@ -3091,7 +3091,7 @@ cmd_gapps_disable() {
     || gapps_fail state "failed to remove $GAPPS_STATE"
   log "removed $GAPPS_STATE"
   start_android_enforcing \
-    || gapps_fail boot "start_android_enforcing failed ($ANDROID_BOOT_WHY)"
+    || gapps_fail boot "start_android_enforcing failed ($ANDROID_BOOT_REASON)"
   listed=$(listed_packages "${GAPPS_PACKAGES[@]}") || gapps_fail probe "listed_packages failed"
   for p in $listed; do
     out=$(android_sh "pm uninstall $p" 120); rc=$?
@@ -3158,7 +3158,7 @@ cmd_gapps_status() {
       gsf=$GSF_ID_DEC
       log "gsf_id=$GSF_ID_DEC hex=$GSF_ID_HEX"
     elif (( rc == 3 )); then
-      log "gsf_id=unreadable ($GSF_READ_WHY)"
+      log "gsf_id=unreadable ($GSF_READ_REASON)"
     fi
   fi
   echo "RHIZO_GAPPS enabled=$enabled release=$release payload=$payload gsf_id=$gsf"
@@ -3205,7 +3205,7 @@ cmd_aurora_on() {
     || aurora_fail "fetch-$(fetch_field reason)" "fetch-app.sh aurora failed ($FETCH_LINE)"
   dir=$(fetch_field dir)
   if android_running; then
-    restart_android || aurora_fail boot "restart_android failed ($ANDROID_BOOT_WHY)"
+    restart_android || aurora_fail boot "restart_android failed ($ANDROID_BOOT_REASON)"
     [[ -n "$(listed_packages "$AURORA_PACKAGE")" ]] \
       || aurora_fail not-installed "pm list packages has no $AURORA_PACKAGE"
   else
@@ -3223,7 +3223,7 @@ cmd_aurora_off() {
   if android_running; then
     out=$(android_sh "cmd package uninstall-system-updates $AURORA_PACKAGE" 120); rc=$?
     log "cmd package uninstall-system-updates $AURORA_PACKAGE exit=$rc (${out:0:200})"
-    restart_android || aurora_fail boot "restart_android failed ($ANDROID_BOOT_WHY)"
+    restart_android || aurora_fail boot "restart_android failed ($ANDROID_BOOT_REASON)"
     out=$(listed_packages "$AURORA_PACKAGE") || aurora_fail probe "listed_packages failed"
     [[ -z "$out" ]] \
       || aurora_fail still-installed "pm list packages still has $AURORA_PACKAGE"

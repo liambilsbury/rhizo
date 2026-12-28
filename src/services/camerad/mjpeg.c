@@ -658,7 +658,7 @@ void mjpeg_decoder_free(struct mjpeg_decoder *d)
 }
 
 int mjpeg_decode(struct mjpeg_decoder *d, const uint8_t *data, size_t size, uint32_t width, uint32_t height,
-                 uint8_t *dst, const char **why)
+                 uint8_t *dst, const char **reason)
 {
     const char *err = NULL;
     memset(d->dht_dc_set, 0, sizeof(d->dht_dc_set));
@@ -666,35 +666,35 @@ int mjpeg_decode(struct mjpeg_decoder *d, const uint8_t *data, size_t size, uint
     memset(d->quant_set, 0, sizeof(d->quant_set));
     d->width = d->height = d->ncomp = d->restart = 0;
     if (size < 4 || data[0] != 0xff || data[1] != 0xd8) {
-        *why = "no SOI";
+        *reason = "no SOI";
         return -1;
     }
     const uint8_t *end = data + size;
     const uint8_t *p = data + 2;
     for (;;) {
         if (p >= end || *p != 0xff) {
-            *why = "expected a marker";
+            *reason = "expected a marker";
             return -1;
         }
         while (p < end && *p == 0xff) {
             p++;
         }
         if (p >= end) {
-            *why = "truncated before a marker";
+            *reason = "truncated before a marker";
             return -1;
         }
         int marker = *p++;
         if (marker == 0xd8 || marker == 0xd9 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-            *why = marker == 0xd9 ? "EOI before any scan" : "stray marker";
+            *reason = marker == 0xd9 ? "EOI before any scan" : "stray marker";
             return -1;
         }
         if (end - p < 2) {
-            *why = "truncated marker segment";
+            *reason = "truncated marker segment";
             return -1;
         }
         int len = be16(p);
         if (len < 2 || len > end - p) {
-            *why = "marker segment overruns the frame";
+            *reason = "marker segment overruns the frame";
             return -1;
         }
         const uint8_t *seg = p + 2;
@@ -741,7 +741,7 @@ int mjpeg_decode(struct mjpeg_decoder *d, const uint8_t *data, size_t size, uint
             break;
         }
         if (err != NULL) {
-            *why = err;
+            *reason = err;
             return -1;
         }
     }

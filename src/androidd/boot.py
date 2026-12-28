@@ -845,13 +845,13 @@ else:
         except (OSError, ValueError):
             time.sleep(0.1)
             continue
-        _why = _init_pid_refusal(_cand)
-        if _why is None:
+        _reason = _init_pid_refusal(_cand)
+        if _reason is None:
             _init_pid = _cand
             break
-        if _refused.get(_cand) != _why:
-            _refused[_cand] = _why
-            log("pid %d is not the sandbox init (%s)" % (_cand, _why))
+        if _refused.get(_cand) != _reason:
+            _refused[_cand] = _reason
+            log("pid %d is not the sandbox init (%s)" % (_cand, _reason))
         time.sleep(0.1)
 if _init_pid is None:
     log("no sandbox init in %s after 60s, skipped the /proc/<pid>/root relabels (refusals %s)"
@@ -2134,9 +2134,9 @@ def prepare_host_and_data():
         kmsg(f"failed to move the launcher into the launcher leaf ({e})")
     os.makedirs(f"{cgroup_root}/system", exist_ok=True)
     detach_vbmeta_loop()
-    _run_root_why = clear_run_root()
-    if _run_root_why:
-        refuse_start_by_name(_run_root_why)
+    _run_root_reason = clear_run_root()
+    if _run_root_reason:
+        refuse_start_by_name(_run_root_reason)
     os.makedirs(RUN_ROOT, exist_ok=True)
     mount("tmpfs",RUN_ROOT,"tmpfs",0,"mode=0755")
     _vendor_staged_on_disk = False
@@ -3259,12 +3259,12 @@ def setup_veth_and_nat(netns_pid):
         run("ip","link","del",HOST_IF, check=False)
         TMP_GUEST_IF = f"rhzg{SANDBOX_ID}"
         run("ip","link","del",TMP_GUEST_IF, check=False)
-        _pair_why = wifi.create_pair(HOST_IF, GUEST_MAC, netns_pid, NETBRIDGED_USER) if core.wifi_armed() else None
-        if core.wifi_armed() and _pair_why is None:
+        _pair_reason = wifi.create_pair(HOST_IF, GUEST_MAC, netns_pid, NETBRIDGED_USER) if core.wifi_armed() else None
+        if core.wifi_armed() and _pair_reason is None:
             GUEST_IF = wifi.GUEST_WLAN_IF
         else:
-            if _pair_why:
-                wifi.disarm(_pair_why)
+            if _pair_reason:
+                wifi.disarm(_pair_reason)
                 if not wifi.clear_pair(HOST_IF):
                     kmsg(f"RHIZO_MARKER wifi_pair_stuck={HOST_IF}")
             run("ip","link","add",TMP_GUEST_IF,"address",GUEST_MAC,"type","veth","peer","name",HOST_IF)
@@ -3729,11 +3729,11 @@ def _remove_under(top, path, dir_fd, mount_id):
                     if child_mount != mount_id:
                         kmsg(f"{child} is on mount {child_mount}, {top} is on mount {mount_id}")
                         return f"mounted:{child}"
-                    why = _remove_under(top, child, child_fd, mount_id)
+                    reason = _remove_under(top, child, child_fd, mount_id)
                 finally:
                     os.close(child_fd)
-                if why:
-                    return why
+                if reason:
+                    return reason
                 os.rmdir(name, dir_fd=dir_fd)
             else:
                 os.unlink(name, dir_fd=dir_fd)
@@ -3750,9 +3750,9 @@ def clear_run_root(losetup=None, in_use=None, wait_s=5.0):
     losetup = losetup or _losetup
     if not _unmount_tree(RUN_ROOT, RUN_ROOT_UNMOUNT_TRIES):
         return f"unmount:{RUN_ROOT}"
-    why = release_unused_data_loops(losetup, in_use or _loop_in_use, wait_s)
-    if why:
-        return why
+    reason = release_unused_data_loops(losetup, in_use or _loop_in_use, wait_s)
+    if reason:
+        return reason
     return _empty_dir(RUN_ROOT)
 
 
@@ -3896,8 +3896,8 @@ def _in_policy_namespace(policy, work, helper):
     if pid == 0:
         os.close(r)
         try:
-            why = _enter_compiled_policy_namespace(policy, helper)
-            result = (None, why) if why else work()
+            reason = _enter_compiled_policy_namespace(policy, helper)
+            result = (None, reason) if reason else work()
         except BaseException as e:
             kmsg(f"policy namespace child raised {type(e).__name__} ({e})")
             result = (None, f"staging-child-raised:{type(e).__name__}")
@@ -3957,9 +3957,9 @@ def prepare_tree_verb(dest, gpu_driver_dir=None):
     if not _unmount_tree(RUN_ROOT):
         print(f"PREPARE_TREE_FAILED reason=unmount:{RUN_ROOT}")
         return 1
-    why = _empty_dir(RUN_ROOT)
-    if why:
-        print(f"PREPARE_TREE_FAILED reason={why}")
+    reason = _empty_dir(RUN_ROOT)
+    if reason:
+        print(f"PREPARE_TREE_FAILED reason={reason}")
         return 1
     os.makedirs(RUN_ROOT, exist_ok=True)
     mount("tmpfs", RUN_ROOT, "tmpfs", 0, "mode=0755")
@@ -3969,9 +3969,9 @@ def prepare_tree_verb(dest, gpu_driver_dir=None):
         if not _unmount_tree(tree_part):
             print(f"PREPARE_TREE_FAILED reason=unmount:{tree_part}")
             return 1
-        why = _remove_tree(tree_part)
-        if why:
-            print(f"PREPARE_TREE_FAILED reason={why}")
+        reason = _remove_tree(tree_part)
+        if reason:
+            print(f"PREPARE_TREE_FAILED reason={reason}")
             return 1
         os.makedirs(os.path.join(tree_part, "vendor"), mode=0o755, exist_ok=True)
         os.makedirs(f"{RUN_ROOT}/vendor", exist_ok=True)
@@ -3979,11 +3979,11 @@ def prepare_tree_verb(dest, gpu_driver_dir=None):
             print("PREPARE_TREE_FAILED reason=vendor-bind")
             return 1
         if in_policy_ns:
-            recorded, why = _in_policy_namespace(ns_policy, lambda: _stage_prepared_tree(tree_part), "relabel")
+            recorded, reason = _in_policy_namespace(ns_policy, lambda: _stage_prepared_tree(tree_part), "relabel")
         else:
-            recorded, why = _stage_prepared_tree(tree_part)
-        if why:
-            print(f"PREPARE_TREE_FAILED reason={why}")
+            recorded, reason = _stage_prepared_tree(tree_part)
+        if reason:
+            print(f"PREPARE_TREE_FAILED reason={reason}")
             return 1
         recorded = [tuple(pair) for pair in recorded]
 
@@ -3997,17 +3997,17 @@ def prepare_tree_verb(dest, gpu_driver_dir=None):
         if not _unmount_tree(RUN_ROOT):
             print(f"PREPARE_TREE_FAILED reason=unmount:{RUN_ROOT}")
             return 1
-        why = _empty_dir(RUN_ROOT)
-        if why:
-            print(f"PREPARE_TREE_FAILED reason={why}")
+        reason = _empty_dir(RUN_ROOT)
+        if reason:
+            print(f"PREPARE_TREE_FAILED reason={reason}")
             return 1
 
         os.sync()
         key = manifest["key"]
         final_tree = os.path.join(dest, key)
-        why = _remove_tree(final_tree)
-        if why:
-            print(f"PREPARE_TREE_FAILED reason={why}")
+        reason = _remove_tree(final_tree)
+        if reason:
+            print(f"PREPARE_TREE_FAILED reason={reason}")
             return 1
         os.rename(tree_part, final_tree)
         current_tmp = os.path.join(dest, "current.tmp")
@@ -4198,14 +4198,14 @@ def in_android_policy_verb(argv):
         except (Exception, SystemExit) as e:
             print(f"IN_ANDROID_POLICY_FAILED reason=hostfs-script:{e!r}")
             return 1
-    why = _enter_compiled_policy_namespace(compiled_policy_path(), IN_ANDROID_POLICY_HELPER[verb])
-    if why:
-        print(f"IN_ANDROID_POLICY_FAILED reason={why} gsi={GSI}")
+    reason = _enter_compiled_policy_namespace(compiled_policy_path(), IN_ANDROID_POLICY_HELPER[verb])
+    if reason:
+        print(f"IN_ANDROID_POLICY_FAILED reason={reason} gsi={GSI}")
         return 1
     if verb in ("label", "label-fd"):
-        why = selinux_ns._drop_privileges(last_cap)
-        if why:
-            print(f"IN_ANDROID_POLICY_FAILED reason=caps:{why}")
+        reason = selinux_ns._drop_privileges(last_cap)
+        if reason:
+            print(f"IN_ANDROID_POLICY_FAILED reason=caps:{reason}")
             return 1
         try:
             label_in_namespace(argv[1] if verb == "label" else int(argv[1]), argv[2])
@@ -4213,9 +4213,9 @@ def in_android_policy_verb(argv):
             print(f"IN_ANDROID_POLICY_FAILED reason=label:{e.strerror}")
             return 1
         return 0
-    why = selinux_ns.keep_only_caps(set(IN_ANDROID_POLICY_CAPS[verb]), last_cap)
-    if why:
-        print(f"IN_ANDROID_POLICY_FAILED reason=caps:{why}")
+    reason = selinux_ns.keep_only_caps(set(IN_ANDROID_POLICY_CAPS[verb]), last_cap)
+    if reason:
+        print(f"IN_ANDROID_POLICY_FAILED reason=caps:{reason}")
         return 1
     if hostfs_label_lower is not None:
         return hostfs_label_lower()
@@ -5878,19 +5878,19 @@ def handoff_wire_format(pid1, entry):
     return f"{pid1} {entry}".encode()
 
 
-def hand_off_to_supervisor(sup, fd, dir_fd, tmp_name, pid1, entry, instance_id, why=None):
+def hand_off_to_supervisor(sup, fd, dir_fd, tmp_name, pid1, entry, instance_id, reason=None):
     """write the handoff entry and signal the supervisor"""
-    why = [] if why is None else why
+    reason = [] if reason is None else reason
     try:
         if fd < 0 or dir_fd < 0:
             kmsg(f"handoff to supervisor {sup} failed, no pre-pivot descriptor")
-            why.append("no-descriptor")
+            reason.append("no-descriptor")
             return False
         try:
             os.write(fd, handoff_wire_format(pid1, entry))
         except OSError as e:
             kmsg(f"failed to write the handoff entry for supervisor {sup} ({e})")
-            why.append(f"record-{errno.errorcode.get(e.errno, e.errno)}")
+            reason.append(f"record-{errno.errorcode.get(e.errno, e.errno)}")
             return False
         finally:
             try: os.close(fd)
@@ -5899,13 +5899,13 @@ def hand_off_to_supervisor(sup, fd, dir_fd, tmp_name, pid1, entry, instance_id, 
             os.rename(tmp_name, str(instance_id), src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         except OSError as e:
             kmsg(f"failed to rename the handoff entry for supervisor {sup} ({e})")
-            why.append(f"publish-{errno.errorcode.get(e.errno, e.errno)}")
+            reason.append(f"publish-{errno.errorcode.get(e.errno, e.errno)}")
             return False
         try:
             os.kill(sup, signal.SIGUSR1)
         except OSError as e:
             kmsg(f"failed to signal supervisor {sup} ({e})")
-            why.append(f"signal-{errno.errorcode.get(e.errno, e.errno)}")
+            reason.append(f"signal-{errno.errorcode.get(e.errno, e.errno)}")
             try:
                 os.unlink(str(instance_id), dir_fd=dir_fd)
             except FileNotFoundError:
@@ -6118,8 +6118,8 @@ def _write_policy_loaded_state(digest, byte_count, loaded_by="rhizo-policy.servi
             kmsg(f"failed to run the {POLICY_LOADED_STATE} writer ({e})")
             return False
         if r.returncode != 0:
-            why = (r.stderr.strip().splitlines() or ["no output"])[-1]
-            kmsg(f"{POLICY_LOADED_STATE} writer exited {r.returncode} ({why})")
+            reason = (r.stderr.strip().splitlines() or ["no output"])[-1]
+            kmsg(f"{POLICY_LOADED_STATE} writer exited {r.returncode} ({reason})")
             return False
         return True
     try:
@@ -6761,7 +6761,7 @@ def run_sandbox(entry):
             kmsg("no resident supervisor and a policy is already loaded")
             os._exit(1)
         _ns_handoff = bool(_handoff_to) and not host_selinux_mode()
-        _why, _fail_reasons = "", []
+        _reason, _fail_reasons = "", []
         if _ns_handoff:
             selinux_ns.record_verdict("handed-off", _verdict_dir)
         _hoff_fd, _hoff_dfd, _hoff_tmp = open_handoff_entry(SANDBOX_ID) if _handoff_to else (-1, -1, None)
@@ -6857,11 +6857,11 @@ def run_sandbox(entry):
                 else:
                     kmsg("failed to reopen /dev/kmsg after 5 attempts")
                 if _handoff_to:
-                    _hoff_why = []
+                    _hoff_reason = []
                     if not hand_off_to_supervisor(_handoff_to, _hoff_fd, _hoff_dfd, _hoff_tmp, gg,
                                                   entry if not host_selinux_mode() else "second_stage", SANDBOX_ID,
-                                                  why=_hoff_why) and _ns_handoff:
-                        refuse_handoff(gg, f"handoff-{_hoff_why[0] if _hoff_why else 'failed'}", _verdict_dir)
+                                                  reason=_hoff_reason) and _ns_handoff:
+                        refuse_handoff(gg, f"handoff-{_hoff_reason[0] if _hoff_reason else 'failed'}", _verdict_dir)
             elif _piv_ready:
                 kmsg("gg exited before the pivot")
                 if _handoff_to:
@@ -6973,29 +6973,29 @@ def run_sandbox(entry):
             if _relabel == "pending":
                 _relabel = selinux_ns.read_done_now(_done_r, _fail_reasons)
             if _relabel == "failed" and _fail_reasons:
-                _why = selinux_ns.relabeller_refusal(_fail_reasons[0])
+                _reason = selinux_ns.relabeller_refusal(_fail_reasons[0])
             if _done_r >= 0 and _relabel in ("none", "pending"):
-                _exit_why = selinux_ns.init_exit_refusal(d[1], selinux_ns.stop_requested(_verdict_dir))
-                if _exit_why:
-                    _relabel, _why = "failed", _exit_why
+                _exit_reason = selinux_ns.init_exit_refusal(d[1], selinux_ns.stop_requested(_verdict_dir))
+                if _exit_reason:
+                    _relabel, _reason = "failed", _exit_reason
             if _sandbox_kills and _verdict_dir >= 0:
-                _relabel, _why = "failed", _sandbox_kills[0]
+                _relabel, _reason = "failed", _sandbox_kills[0]
             if _ns_handoff:
                 _joiner_verdict = selinux_ns.read_verdict(_verdict_dir)
-                _holder_why = selinux_ns.handoff_refusal(_joiner_verdict)
-                if _holder_why and selinux_ns.stop_requested(_verdict_dir):
+                _holder_reason = selinux_ns.handoff_refusal(_joiner_verdict)
+                if _holder_reason and selinux_ns.stop_requested(_verdict_dir):
                     _joiner_verdict = selinux_ns.await_joiner_end(_verdict_dir)
-                    _holder_why = None
+                    _holder_reason = None
                     if selinux_ns.handoff_refusal(_joiner_verdict):
                         selinux_ns.record_start_end("stopped", _verdict_dir)
-                if _holder_why:
-                    selinux_ns.record_start_end(f"refused:{_holder_why}", _verdict_dir)
+                if _holder_reason:
+                    selinux_ns.record_start_end(f"refused:{_holder_reason}", _verdict_dir)
                 _joiner_verdict = selinux_ns.read_verdict(_verdict_dir)
                 _relabel = selinux_ns.handoff_outcome(_joiner_verdict)
         except BaseException as _e:
             kmsg(f"g died post-pivot {_e.__class__.__name__} ({_e})")
             if _relabel == "pending" or (_relabel == "none" and _done_r >= 0 and not _ns_handoff):
-                _why = "relabeller-watcher-raised" if _relabel == "pending" else f"g-raised-{_e.__class__.__name__}"
+                _reason = "relabeller-watcher-raised" if _relabel == "pending" else f"g-raised-{_e.__class__.__name__}"
                 _relabel = "failed"
                 try:
                     if "_gg_fd" in locals():
@@ -7004,7 +7004,7 @@ def run_sandbox(entry):
                         os.kill(gg, signal.SIGKILL)
                 except OSError as _ke:
                     kmsg(f"failed to kill the sandbox after g raised ({_ke!r})")
-                kmsg(f"RHIZO_MARKER selinuxns=refused reason={_why}")
+                kmsg(f"RHIZO_MARKER selinuxns=refused reason={_reason}")
             elif _relabel in ("enforced", "permissive") and not _gg_exited:
                 try:
                     signal.pidfd_send_signal(_gg_fd, signal.SIGKILL)
@@ -7016,7 +7016,7 @@ def run_sandbox(entry):
                     kmsg(f"flipped sandbox {gg} is already reaped ({_we!r})")
                 _gg_exited = True
         if _verdict_dir >= 0 and not _ns_handoff and (_gg_exited or _relabel not in ("enforced", "permissive")):
-            selinux_ns.record_start_end(selinux_ns.verdict_for(_relabel, _why), _verdict_dir)
+            selinux_ns.record_start_end(selinux_ns.verdict_for(_relabel, _reason), _verdict_dir)
         os._exit(selinux_ns.RELABELLER_REFUSED_EXIT if _relabel in ("eof", "timeout", "failed") else 0)
     if _first_w >= 0: os.close(_first_w)
     if _verdict_dir >= 0: os.close(_verdict_dir)
@@ -7040,9 +7040,9 @@ def run_sandbox(entry):
         if net_ok:
             report_netbridged_liveness()
     if RHIZO_RESIDENT_DISPATCH and i_am_recorded_supervisor():
-        _g_why = []
-        if _first_r >= 0 and selinux_ns.wait_first_flip(_first_r, g, reasons=_g_why) == "refused":
-            record_refusal_unless_final(_g_why[0])
+        _g_reason = []
+        if _first_r >= 0 and selinux_ns.wait_first_flip(_first_r, g, reasons=_g_reason) == "refused":
+            record_refusal_unless_final(_g_reason[0])
             refuse_start()
         kmsg(f"sandbox up, holder {g}")
         return g
@@ -7081,9 +7081,9 @@ if __name__=="__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "in-android-policy":
         sys.exit(in_android_policy_verb(sys.argv[2:]))
     if len(sys.argv) > 4 and sys.argv[1] == "stage-gsi-labeled":
-        _sgl_why = selinux_ns.stage_gsi_labeled(sys.argv[2], sys.argv[3], sys.argv[4], os.path.abspath(__file__))
-        print("STAGE_GSI_LABELED_OK" if _sgl_why is None else f"STAGE_GSI_LABELED_FAILED reason={_sgl_why}")
-        sys.exit(0 if _sgl_why is None else 1)
+        _sgl_reason = selinux_ns.stage_gsi_labeled(sys.argv[2], sys.argv[3], sys.argv[4], os.path.abspath(__file__))
+        print("STAGE_GSI_LABELED_OK" if _sgl_reason is None else f"STAGE_GSI_LABELED_FAILED reason={_sgl_reason}")
+        sys.exit(0 if _sgl_reason is None else 1)
     if len(sys.argv) > 1 and sys.argv[1] == "data-tier":
         sys.exit(data_tier_verb())
     if len(sys.argv) > 1 and sys.argv[1] == "needed-modules":

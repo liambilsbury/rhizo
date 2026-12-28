@@ -517,10 +517,10 @@ list_cmdline_tokens() {
 
 # remove rhizo's tokens from the bootloader files
 remove_cmdline_tokens() {
-  local holders kind detected why="" file out target targets="" tokens
+  local holders kind detected reason="" file out target targets="" tokens
   local -a members
   local -A tokens_of=() target_of=()
-  detected=$(bootloader_kind 2>&1) || { why=$detected; detected=""; }
+  detected=$(bootloader_kind 2>&1) || { reason=$detected; detected=""; }
   DETECTED_KIND=$detected REMOVED_TOKENS=""
   holders=$(bootloader_holders) \
     || failstop "bootloader-config-unreadable" \
@@ -532,7 +532,7 @@ remove_cmdline_tokens() {
       log "no rhizo bootloader tokens${detected:+ in $(bootloader_config_file "$detected")}"
     fi
   else
-    [[ -z "$why" ]] || log "  bootloader_kind failed ($why)"
+    [[ -z "$reason" ]] || log "  bootloader_kind failed ($reason)"
   fi
   for kind in $holders; do
     file=$(bootloader_config_file "$kind")

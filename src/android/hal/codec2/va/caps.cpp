@@ -361,7 +361,7 @@ std::string ComponentsJson(const std::string& driver, int va_major, int va_minor
     j += ",\"bit_depths\":";
     depths(&j, d.bit_depths);
     j += ",\"functional\":";
-    JsonString(&j, d.why);
+    JsonString(&j, d.reason);
     j += "}";
   }
   j += "]";

@@ -349,17 +349,17 @@ if [ -n "$do_power_confirm" ]; then
 fi
 
 t10=$(date +%s.%N)
-on_top_why=""
+on_top_reason=""
 await_on_top "$logid" "$ON_TOP_DEADLINE"
 case $? in
   0) ;;
-  1) on_top_why=not-on-top ;;
-  2) on_top_why=launch-error ;;
-  3) on_top_why=process-died ;;
+  1) on_top_reason=not-on-top ;;
+  2) on_top_reason=launch-error ;;
+  3) on_top_reason=process-died ;;
 esac
 t10_end=$(date +%s.%N)
-if [ -n "$on_top_why" ]; then
-  echo "stage=fail t=$t10_end reason=$on_top_why logid=$logid am=$(echo "$AM_OUT" | grep -m1 -E 'Error|Exception' | tr ' ' '_')"
+if [ -n "$on_top_reason" ]; then
+  echo "stage=fail t=$t10_end reason=$on_top_reason logid=$logid am=$(echo "$AM_OUT" | grep -m1 -E 'Error|Exception' | tr ' ' '_')"
   exit 1
 fi
 echo "stage=on-top t=$t10 end=$t10_end"

@@ -170,32 +170,32 @@ static inline void rhizo_peer_escape(const char *text, char *out, size_t len)
     }
 }
 
-// write the refusal for uid, pid and the escaped cgroup into why
-static inline void rhizo_peer_cgroup_refusal(char *why, size_t why_len, unsigned uid, int pid, const char *cgroup)
+// write the refusal for uid, pid and the escaped cgroup into reason
+static inline void rhizo_peer_cgroup_refusal(char *reason, size_t reason_len, unsigned uid, int pid, const char *cgroup)
 {
     char shown[PATH_MAX];
     rhizo_peer_escape(cgroup, shown, sizeof(shown));
-    snprintf(why, why_len, "uid %u pid %d, cgroup '%s' is not below a sandbox root", uid, pid, shown);
+    snprintf(reason, reason_len, "uid %u pid %d, cgroup '%s' is not below a sandbox root", uid, pid, shown);
 }
 
-// return whether the peer uid of fd is uid and the peer cgroup passes rhizo_peer_cgroup_allowed, else write why
-static inline int rhizo_peer_allowed(int fd, long uid, const char *cgroup_root, char *why, size_t why_len)
+// return whether the peer uid of fd is uid and the peer cgroup passes rhizo_peer_cgroup_allowed, else write reason
+static inline int rhizo_peer_allowed(int fd, long uid, const char *cgroup_root, char *reason, size_t reason_len)
 {
     struct ucred cred;
     socklen_t len = sizeof(cred);
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
-        snprintf(why, why_len, "a peer with no SO_PEERCRED (%s)", strerror(errno));
+        snprintf(reason, reason_len, "a peer with no SO_PEERCRED (%s)", strerror(errno));
         return 0;
     }
     if ((long)cred.uid != uid) {
-        snprintf(why, why_len, "uid %u pid %d, uid is not %ld" RHIZO_PEER_UID_NOTE, cred.uid, (int)cred.pid, uid);
+        snprintf(reason, reason_len, "uid %u pid %d, uid is not %ld" RHIZO_PEER_UID_NOTE, cred.uid, (int)cred.pid, uid);
         return 0;
     }
     int pidfd = -1;
     socklen_t plen = sizeof(pidfd);
     if (getsockopt(fd, SOL_SOCKET, SO_PEERPIDFD, &pidfd, &plen) != 0) {
         if (errno != ENOPROTOOPT && errno != EINVAL) {
-            snprintf(why, why_len, "uid %u pid %d, getsockopt SO_PEERPIDFD failed (%s)", cred.uid, (int)cred.pid,
+            snprintf(reason, reason_len, "uid %u pid %d, getsockopt SO_PEERPIDFD failed (%s)", cred.uid, (int)cred.pid,
                      strerror(errno));
             return 0;
         }
@@ -209,12 +209,12 @@ static inline int rhizo_peer_allowed(int fd, long uid, const char *cgroup_root, 
         close(pidfd);
     }
     if (!readable || !alive) {
-        snprintf(why, why_len, "uid %u pid %d, %s", cred.uid, (int)cred.pid,
+        snprintf(reason, reason_len, "uid %u pid %d, %s", cred.uid, (int)cred.pid,
                  alive ? "failed to read /proc/<pid>/cgroup" : "pidfd_send_signal failed with ESRCH");
         return 0;
     }
     if (!rhizo_peer_cgroup_allowed(cgroup, cgroup_root)) {
-        rhizo_peer_cgroup_refusal(why, why_len, cred.uid, (int)cred.pid, cgroup);
+        rhizo_peer_cgroup_refusal(reason, reason_len, cred.uid, (int)cred.pid, cgroup);
         return 0;
     }
     return 1;

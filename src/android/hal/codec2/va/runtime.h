@@ -95,7 +95,7 @@ struct DroppedComponent {
   std::string name;
   std::vector<VAProfile> va_profiles;
   std::vector<uint32_t> bit_depths;
-  std::string why;
+  std::string reason;
 };
 
 // return the components whose vaCreateConfig succeeds

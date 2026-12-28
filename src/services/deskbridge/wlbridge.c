@@ -347,13 +347,13 @@ static void vp_box(int64_t *bx, int64_t *by, int64_t *bw, int64_t *bh) {
   *bx = x0; *by = y0; *bw = x1 - x0; *bh = y1 - y0;
 }
 
-// return whether x,y is inside vp_box, and write why when x,y is outside
-static int vp_reachable(long x, long y, char *why, size_t n) {
+// return whether x,y is inside vp_box, and write reason when x,y is outside
+static int vp_reachable(long x, long y, char *reason, size_t n) {
   int64_t bx, by, bw, bh;
   vp_box(&bx, &by, &bw, &bh);
   if (bw > 0 && bh > 0 && x >= bx && y >= by && x < bx + bw && y < by + bh) return 1;
-  if (why)
-    snprintf(why, n, "%ld,%ld is outside the %s %lldx%lld at %lld,%lld", x, y,
+  if (reason)
+    snprintf(reason, n, "%ld,%ld is outside the %s %lldx%lld at %lld,%lld", x, y,
              vp_on_output ? "pad output" : "output layout", (long long)bw, (long long)bh,
              (long long)bx, (long long)by);
   return 0;
@@ -1733,8 +1733,8 @@ static void cmd_press(const char *xs, const char *ys) {
   if (*end || x < 0) { printf("error invalid x=%s\n", xs); fflush(stdout); return; }
   long y = strtol(ys, &end, 10);
   if (*end || y < 0) { printf("error invalid y=%s\n", ys); fflush(stdout); return; }
-  char why[160];
-  if (!vp_reachable(x, y, why, sizeof(why))) { printf("error press %s\n", why); fflush(stdout); return; }
+  char reason[160];
+  if (!vp_reachable(x, y, reason, sizeof(reason))) { printf("error press %s\n", reason); fflush(stdout); return; }
   vp_move_absolute((uint32_t)x, (uint32_t)y);
   zwlr_virtual_pointer_v1_frame(vp_pointer);
   zwlr_virtual_pointer_v1_button(vp_pointer, now_ms(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
@@ -1756,8 +1756,8 @@ static void cmd_moveto(const char *xs, const char *ys) {
   if (*end || x < 0) { printf("error invalid x=%s\n", xs); fflush(stdout); return; }
   long y = strtol(ys, &end, 10);
   if (*end || y < 0) { printf("error invalid y=%s\n", ys); fflush(stdout); return; }
-  char why[160];
-  if (!vp_reachable(x, y, why, sizeof(why))) { printf("error moveto %s\n", why); fflush(stdout); return; }
+  char reason[160];
+  if (!vp_reachable(x, y, reason, sizeof(reason))) { printf("error moveto %s\n", reason); fflush(stdout); return; }
   const int steps = 4;
   for (int i = 1; i <= steps; i++) {
     vp_move_absolute((uint32_t)x, (uint32_t)y);
@@ -1872,9 +1872,9 @@ static void cmd_dragto(const char *xs, const char *ys, const char *mime, const c
     fflush(stdout);
     return;
   }
-  char why[160];
-  if (!vp_reachable(x, y, why, sizeof(why))) {
-    printf("error dragto %s\n", why);
+  char reason[160];
+  if (!vp_reachable(x, y, reason, sizeof(reason))) {
+    printf("error dragto %s\n", reason);
     fflush(stdout);
     return;
   }

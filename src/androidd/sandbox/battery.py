@@ -555,13 +555,13 @@ class BatteryRelay:
             self.summary = line
             self.log(line)
 
-    def stop(self, why):
+    def stop(self, reason):
         """stop relaying and clear host-battery to no battery"""
         if self.failed:
             return
-        self.failed = why
+        self.failed = reason
         self._close_sources()
-        self.log(f"RHIZO_MARKER battery_relay=failed reason={why}")
+        self.log(f"RHIZO_MARKER battery_relay=failed reason={reason}")
         if self.state_fd is None:
             self._finish("last-reading")
         else:
@@ -627,9 +627,9 @@ def open_relay(supplies=SUPPLY_CLASS, state_dir=RHIZO_DEVICE_STATE_DIR, state_ro
         supplies_fd = os.open(supplies, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         opened.append(supplies_fd)
         step = "state-dir"
-        why = device_state_dir_refusal(state_dir, state_root)
-        if why:
-            raise ValueError(why)
+        reason = device_state_dir_refusal(state_dir, state_root)
+        if reason:
+            raise ValueError(reason)
         os.makedirs(state_dir, exist_ok=True)
         state_fd = os.open(state_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         opened.append(state_fd)
@@ -642,8 +642,8 @@ def open_relay(supplies=SUPPLY_CLASS, state_dir=RHIZO_DEVICE_STATE_DIR, state_ro
             os.close(fd)
         if sock is not None:
             sock.close()
-        why = str(e) if isinstance(e, ValueError) else _errname(e)
-        log(f"RHIZO_MARKER battery_relay=failed reason=open:{step}:{why}")
+        reason = str(e) if isinstance(e, ValueError) else _errname(e)
+        log(f"RHIZO_MARKER battery_relay=failed reason=open:{step}:{reason}")
         return None
     return BatteryRelay(sock, state_fd, worker, NO_BATTERY, log=log, clock=clock)
 
@@ -726,10 +726,10 @@ class ShutdownReason:
 
     def report(self):
         """log the android_shutdown marker for a changed reason"""
-        why = self.reason()
-        if why:
-            self.log(f"RHIZO_MARKER android_shutdown reason={why}")
-        return why
+        reason = self.reason()
+        if reason:
+            self.log(f"RHIZO_MARKER android_shutdown reason={reason}")
+        return reason
 
     def close(self):
         """close the /metadata dirfd"""

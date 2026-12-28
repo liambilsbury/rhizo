@@ -914,9 +914,9 @@ def android_icon(be, pkg, px=ANDROID_ICON_PX):
         data = base64.b64decode("".join(out.split()), validate=True)
     except (binascii.Error, ValueError):
         return None, f"content read {uri} returned no base64 ({' '.join(out.split())[:160]!r})"
-    pixels, why = png_square_size(data)
+    pixels, reason = png_square_size(data)
     if pixels != px:
-        return None, f"content read {uri} returned no {px}px PNG ({why or f'{pixels}px'})"
+        return None, f"content read {uri} returned no {px}px PNG ({reason or f'{pixels}px'})"
     return data, None
 
 
@@ -1031,9 +1031,9 @@ def collect_icon_rasters(apk_path, badging_text):
                 continue
             seen.add(name)
             data = fill_icon(z.read(name))
-            pixels, why = png_square_size(data)
+            pixels, reason = png_square_size(data)
             if pixels is None:
-                notes.append(f"refused {name} ({why})")
+                notes.append(f"refused {name} ({reason})")
                 continue
             size = hicolor_size(pixels)
             if size is None:
@@ -1553,11 +1553,11 @@ def sync_apps(be, dest, manifest_path, min_apps, cache_path=CACHE_PATH, claims_p
             mime_types = mime_types_for(pkg, handlers)
             is_third_party = bool(third_party) and pkg in third_party
             devpath = apk_paths.get(pkg)
-            why = None
+            reason = None
             if not devpath:
-                devpath, why = resolve_apk(be, pkg)
+                devpath, reason = resolve_apk(be, pkg)
             if not devpath:
-                log(f"  skip {pkg} ({why})")
+                log(f"  skip {pkg} ({reason})")
                 continue
 
             entry, from_cache = synthesize_entry(be, dest, work, pkg, act, mime_types,
@@ -1650,11 +1650,11 @@ def sync_package(be, dest, pkg, deadline_s=PACKAGE_MAP_DEADLINE_S, claims_path=C
         log(f"  package {pkg} has no launcher activity and no handled type")
         return False
     devpath = resolve_apk_all(be).get(pkg)
-    why = None
+    reason = None
     if not devpath:
-        devpath, why = resolve_apk(be, pkg)
+        devpath, reason = resolve_apk(be, pkg)
     if not devpath:
-        log(f"  skip {pkg} ({why})")
+        log(f"  skip {pkg} ({reason})")
         return False
     with tempfile.TemporaryDirectory() as work:
         be.host_sh(f"mkdir -p {shlex.quote(dest.applications)}")

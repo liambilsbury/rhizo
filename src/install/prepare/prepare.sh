@@ -140,15 +140,15 @@ print("Error: %s" % err if policy is None else policy.scope("devices.dri"))
 
 # refuse a host where the gpu resolver chooses no render node
 require_render_node() {
-  local env_file node why
-  local tail_why=("devices.dri is on")
+  local env_file node reason
+  local tail_reason=("devices.dri is on")
   env_file=$(unit_env_file)
   if ! node=$(bash "$PAYLOAD/detect-gpu-driver.sh" --node --env-file "$env_file" 2>/dev/null); then
-    why=$(bash "$PAYLOAD/detect-gpu-driver.sh" --node --env-file "$env_file" 2>&1 >/dev/null | tail -1)
-    refuse "no-render-node" "${why#*detect-gpu-driver: }," "${tail_why[@]}"
+    reason=$(bash "$PAYLOAD/detect-gpu-driver.sh" --node --env-file "$env_file" 2>&1 >/dev/null | tail -1)
+    refuse "no-render-node" "${reason#*detect-gpu-driver: }," "${tail_reason[@]}"
   fi
   node=${node%% *}
-  [[ -c "$node" ]] || refuse "no-render-node" "no $node," "${tail_why[@]}"
+  [[ -c "$node" ]] || refuse "no-render-node" "no $node," "${tail_reason[@]}"
 }
 
 PROC_ROOT="${RHIZO_PROC_ROOT:-/proc}"
@@ -188,7 +188,7 @@ fi
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=host-flavor.sh
 . "$HERE/../lib/host-flavor.sh" || refuse "library-unreadable" "failed to source $HERE/../lib/host-flavor.sh"
-why=$(host_state_subvolume_check) || refuse "root-snapshot-boot" "$why"
+reason=$(host_state_subvolume_check) || refuse "root-snapshot-boot" "$reason"
 # shellcheck source-path=SCRIPTDIR source=kernel-changed.sh
 . "$HERE/kernel-changed.sh" || refuse "library-unreadable" "failed to source $HERE/kernel-changed.sh"
 
@@ -561,15 +561,15 @@ arch="$(uname -m)"
 
 # refuse a refuse:* mode, an inactive selinux LSM or an enforcing host
 check_selinux_for_setup() {
-  local out mode why rc=0 lsm enforce env_file="${RHIZO_ANDROIDD_ENV:-/etc/rhizo/androidd.env}"
+  local out mode reason rc=0 lsm enforce env_file="${RHIZO_ANDROIDD_ENV:-/etc/rhizo/androidd.env}"
   local helper="${RHIZO_SELINUX_MODE_HELPER:-/usr/lib/rhizo/rhizo-selinux-mode}"
   out=$("$helper" --env-file "$env_file" --mode-and-why) || rc=$?
   (( rc == 0 )) || refuse "selinux-mode" "$helper --mode-and-why failed with exit status $rc${out:+ ($out)}"
-  IFS=$'\t' read -r mode why <<<"$out"
+  IFS=$'\t' read -r mode reason <<<"$out"
   case "$mode" in
     namespace) return 0 ;;
     host) ;;
-    refuse:*) refuse "selinux-mode" "${why:-$helper printed no reason} ($mode)" ;;
+    refuse:*) refuse "selinux-mode" "${reason:-$helper printed no reason} ($mode)" ;;
     *) refuse "selinux-mode" "$helper printed '$mode', expected namespace, host or refuse:<reason>" ;;
   esac
   lsm=$(cat /sys/kernel/security/lsm 2>/dev/null || echo "")

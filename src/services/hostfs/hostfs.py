@@ -141,9 +141,9 @@ def cmd_label_lower(args):
                                                f"--name {args.name!r}"]}))
         return 2
     lines = []
-    why = enter_sandbox_ns(args.init_pid)
-    ok = not why and prepare_mount_point(args.name, args.path, "namespace", lines)
-    print(json.dumps({"ok": bool(ok), "log": lines + ([why] if why else [])}))
+    reason = enter_sandbox_ns(args.init_pid)
+    ok = not reason and prepare_mount_point(args.name, args.path, "namespace", lines)
+    print(json.dumps({"ok": bool(ok), "log": lines + ([reason] if reason else [])}))
     return 0 if ok else 1
 
 
@@ -157,9 +157,9 @@ def _in_sandbox(init_pid, fn, keep_fds=()):
             os.set_inheritable(fd, True)
         lines = []
 
-        why = enter_sandbox_ns(init_pid)
-        if why:
-            os.write(w, json.dumps({"ok": False, "log": lines + [why]}).encode())
+        reason = enter_sandbox_ns(init_pid)
+        if reason:
+            os.write(w, json.dumps({"ok": False, "log": lines + [reason]}).encode())
             os._exit(1)
         try:
             ok = fn(lines)
@@ -253,8 +253,8 @@ def _owner_through_ancestor(host_dir):
     if rep.get("ok") and log:
         uid, gid = (int(x) for x in log[-1].split())
         return uid, gid, None
-    why = log[-1] if log else "no log line"
-    return None, None, (f"failed to stat {host_dir} as root or as uid {ast.st_uid} ({why})")
+    reason = log[-1] if log else "no log line"
+    return None, None, (f"failed to stat {host_dir} as root or as uid {ast.st_uid} ({reason})")
 
 
 def mounted_shares(init_pid):
@@ -520,9 +520,9 @@ def prepare_mount_point(name, lower, mode, lines):
     current = None if created else read_label(lower)
     if current and current.split(b":")[:3] == MEDIA_RW_LABEL.split(b":")[:3]:
         return True
-    why = label_android_file(lower, MEDIA_RW_LABEL, mode)
-    if why:
-        lines.append(f"[{name}] failed to label {lower} {MEDIA_RW_LABEL.decode()} ({why})")
+    reason = label_android_file(lower, MEDIA_RW_LABEL, mode)
+    if reason:
+        lines.append(f"[{name}] failed to label {lower} {MEDIA_RW_LABEL.decode()} ({reason})")
         if created:
             try:
                 os.rmdir(lower)
@@ -686,10 +686,10 @@ def cmd_attach(args):
         print(f"{err}", file=sys.stderr)
         return 2
     if args.wait_for_storage > 0:
-        ok, why = wait_for_storage(args.init_pid, args.wait_for_storage,
+        ok, reason = wait_for_storage(args.init_pid, args.wait_for_storage,
                                    [OVER_ROOT] + [s.target for s in shares])
         if not ok:
-            print(f"{why}", file=sys.stderr)
+            print(f"{reason}", file=sys.stderr)
             return 1
     results = []
     for share in shares:
@@ -860,16 +860,16 @@ def main():
         print("attach without --host-dir or --config", file=sys.stderr)
         return 2
     if args.init_pid is None:
-        args.init_pid, why = find_init_pid()
+        args.init_pid, reason = find_init_pid()
         wait_budget = getattr(args, "wait_for_storage", 0) or 0
         if args.init_pid is None and args.verb == "attach" and wait_budget > 0:
             deadline = time.time() + wait_budget
             while args.init_pid is None and time.time() < deadline:
                 time.sleep(1)
-                args.init_pid, why = find_init_pid()
+                args.init_pid, reason = find_init_pid()
             args.wait_for_storage = max(1, int(deadline - time.time()))
         if args.init_pid is None:
-            print(f"{why}", file=sys.stderr)
+            print(f"{reason}", file=sys.stderr)
             return 2
     elif not os.path.isdir(f"/proc/{args.init_pid}"):
         print(f"no process {args.init_pid}", file=sys.stderr)

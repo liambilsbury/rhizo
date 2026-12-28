@@ -814,9 +814,9 @@ class RefusalLog:
         return list(self._d)
 
 
-def refuse_peer(refusals, pid, ctx, why=None):
+def refuse_peer(refusals, pid, ctx, reason=None):
     """record a refused peer"""
-    refusals.record("refused peer pid=%d ctx=%r" % (pid, ctx) + ("" if why is None else " why=%s" % why))
+    refusals.record("refused peer pid=%d ctx=%r" % (pid, ctx) + ("" if reason is None else " why=%s" % reason))
 
 
 def refuse_tid(refusals, tid, sid_key, reason):
@@ -1297,16 +1297,16 @@ class Daemon:
     def _resolve_tenant(self, ino, pid1):
         """find the tenant of a namespace from the pid 1 cgroup"""
         if pid1 is None:
-            why = "no pid 1 in the pid namespace"
+            reason = "no pid 1 in the pid namespace"
         else:
             line = self.view.cgroup_path(pid1)
             cgroup = ceiling_cgroup(line) if line else None
             if cgroup is not None:
                 return Tenant(ino, cgroup)
-            why = "pid 1 host_pid=%d cgroup=%r" % (pid1, line)
+            reason = "pid 1 host_pid=%d cgroup=%r" % (pid1, line)
         if ino not in self._warned_tenants:
             self._warned_tenants.add(ino)
-            log("tenant ns=%s has no ceiling cgroup (%s)" % (ino, why))
+            log("tenant ns=%s has no ceiling cgroup (%s)" % (ino, reason))
         return Tenant(ino, None)
 
     def refresh_tenants(self):
@@ -1600,9 +1600,9 @@ class Daemon:
             conn.close()
             return
         ctx = read_proc_attr_current(pid)
-        why = self.namespace_peer_refusal(pid, uid) if self.selinux_mode == "namespace" else None
-        if why is not None or (self.selinux_mode != "namespace" and ctx != REQUIRED_PEER_CTX):
-            refuse_peer(self.refusals, pid, ctx, why)
+        reason = self.namespace_peer_refusal(pid, uid) if self.selinux_mode == "namespace" else None
+        if reason is not None or (self.selinux_mode != "namespace" and ctx != REQUIRED_PEER_CTX):
+            refuse_peer(self.refusals, pid, ctx, reason)
             conn.close()
             return
         try:

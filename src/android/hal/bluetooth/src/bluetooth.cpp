@@ -36,21 +36,21 @@ void klogf(const char* fmt, Args... args) {
 }
 
 // write "open" to kBtdSocket and return the SCM_RIGHTS fd
-int RequestController(int* conn, std::string* why) {
+int RequestController(int* conn, std::string* reason) {
   *conn = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   if (*conn < 0) {
-    *why = std::string("socket() failed with ") + strerror(errno);
+    *reason = std::string("socket() failed with ") + strerror(errno);
     return -1;
   }
   sockaddr_un addr{};
   addr.sun_family = AF_UNIX;
   strncpy(addr.sun_path, kBtdSocket, sizeof(addr.sun_path) - 1);
   if (connect(*conn, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
-    *why = std::string("connect() to ") + kBtdSocket + " failed with " + strerror(errno);
+    *reason = std::string("connect() to ") + kBtdSocket + " failed with " + strerror(errno);
     return -1;
   }
   if (send(*conn, "open", 4, 0) != 4) {
-    *why = std::string("send() failed with ") + strerror(errno);
+    *reason = std::string("send() failed with ") + strerror(errno);
     return -1;
   }
   char reply[128] = {};
@@ -62,11 +62,11 @@ int RequestController(int* conn, std::string* why) {
   msg.msg_control = ctrl;
   msg.msg_controllen = sizeof(ctrl);
   if (recvmsg(*conn, &msg, MSG_CMSG_CLOEXEC) <= 0) {
-    *why = std::string("recvmsg() failed with ") + strerror(errno);
+    *reason = std::string("recvmsg() failed with ") + strerror(errno);
     return -1;
   }
   if (strncmp(reply, "ok", 2) != 0) {
-    *why = reply;
+    *reason = reply;
     return -1;
   }
   for (cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
@@ -76,7 +76,7 @@ int RequestController(int* conn, std::string* why) {
       return fd;
     }
   }
-  *why = "recvmsg returned no SCM_RIGHTS fd";
+  *reason = "recvmsg returned no SCM_RIGHTS fd";
   return -1;
 }
 
@@ -101,10 +101,10 @@ class RhizoBluetoothHci : public BnBluetoothHci {
       callback->initializationComplete(Status::ALREADY_INITIALIZED);
       return ScopedAStatus::ok();
     }
-    std::string why;
-    fd_ = RequestController(&conn_, &why);
+    std::string reason;
+    fd_ = RequestController(&conn_, &reason);
     if (fd_ < 0) {
-      klogf("failed to open the controller (%s)", why.c_str());
+      klogf("failed to open the controller (%s)", reason.c_str());
       CloseLocked();
       callback->initializationComplete(Status::UNABLE_TO_OPEN_INTERFACE);
       return ScopedAStatus::ok();

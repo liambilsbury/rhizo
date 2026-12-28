@@ -99,25 +99,25 @@ def machine_key():
 def load_key(path):
     """return the BSSID key and the key source"""
     if not path:
-        why = "no --wifi-secret-file given"
+        reason = "no --wifi-secret-file given"
     else:
         try:
             with open(path, "rb") as f:
                 data = f.read(4096)
         except OSError as e:
-            why = e.strerror or str(e)
+            reason = e.strerror or str(e)
         else:
             if len(data) >= MIN_SECRET_BYTES:
                 return data, "secret"
-            why = "%d bytes, under %d" % (len(data), MIN_SECRET_BYTES)
+            reason = "%d bytes, under %d" % (len(data), MIN_SECRET_BYTES)
     try:
         key = machine_key()
     except (OSError, ValueError) as e:
         log("NB_WIFI_NO_SECRET path=%s error=%s machine_id=%s machine_id_error=%s",
-            path or "-", why, MACHINE_ID_PATH, getattr(e, "strerror", None) or e)
+            path or "-", reason, MACHINE_ID_PATH, getattr(e, "strerror", None) or e)
         return None, None
     log("NB_WIFI_NO_SECRET path=%s error=%s key=%s",
-        path or "-", why, MACHINE_ID_PATH)
+        path or "-", reason, MACHINE_ID_PATH)
     return key, "machine-id"
 
 

@@ -1256,12 +1256,12 @@ class Deskd:
         if len(self.activation_tokens) > NOTIF_MAX:
             self.activation_tokens.pop(next(iter(self.activation_tokens)))
 
-    def detach_relay(self, why):
+    def detach_relay(self, reason):
         """close the rhizo-desk-notify connection"""
         self.sel.unregister(self.relay.conn)
         self.relay.conn.close()
         self.relay = None
-        log("session bus closed (%s)" % why)
+        log("session bus closed (%s)" % reason)
 
     def to_relay(self, obj, what):
         """queue a line for rhizo-desk-notify"""
@@ -1421,11 +1421,11 @@ class Deskd:
         self.control.rearm()
         self.rearm_dragwatch()
 
-    def drop_pending(self, why):
+    def drop_pending(self, reason):
         """unregister and close the pending connection and log why"""
         if self.pending is None:
             return
-        log("pending connection dropped (%s)" % why)
+        log("pending connection dropped (%s)" % reason)
         self.sel.unregister(self.pending)
         self.pending.close()
         self.pending = None
@@ -1445,9 +1445,9 @@ class Deskd:
         if time.monotonic() >= self.pending_deadline:
             self.drop_pending("no auth within %.0fs" % PENDING_AUTH_TIMEOUT)
 
-    def drop_android(self, why):
+    def drop_android(self, reason):
         """close the com.rhizo.desktop connection"""
-        log("android app disconnected (%s)" % why)
+        log("android app disconnected (%s)" % reason)
         self.sel.unregister(self.android)
         self.android.close()
         self.android = None
@@ -1572,9 +1572,9 @@ class Deskd:
         self.clip_cid_seq += 1
         self.to_composer("clip set %d %s %s" % (self.clip_cid_seq, mime, b64))
 
-    def open_failed(self, uri, why):
+    def open_failed(self, uri, reason):
         """queue open_failed for com.rhizo.desktop"""
-        self.to_android({"t": "open_failed", "uri": uri[:MAX_URI_LEN], "why": why})
+        self.to_android({"t": "open_failed", "uri": uri[:MAX_URI_LEN], "why": reason})
 
     def open_on_host(self, msg):
         """open a link with xdg-open"""

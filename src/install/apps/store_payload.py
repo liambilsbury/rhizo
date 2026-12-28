@@ -164,15 +164,15 @@ def filter_xml(data, label):
             if not isinstance(child.tag, str):
                 continue
             attrs = allowed.get(child.tag)
-            why = None
+            reason = None
             if attrs is None:
-                why = "not in XML_KEEP"
+                reason = "not in XML_KEEP"
             elif set(child.attrib) != set(attrs):
-                why = "attributes %s, expected %s" % (sorted(child.attrib), list(attrs))
+                reason = "attributes %s, expected %s" % (sorted(child.attrib), list(attrs))
             elif not all(PLAIN.fullmatch(child.attrib[a]) for a in attrs):
-                why = "an attribute value outside PLAIN"
-            if why:
-                dropped.append("%s from %s, %s" % (describe(child), label, why))
+                reason = "an attribute value outside PLAIN"
+            if reason:
+                dropped.append("%s from %s, %s" % (describe(child), label, reason))
                 continue
             pad = "    " * depth
             tag = child.tag + "".join(" %s=%s" % (a, quoteattr(child.attrib[a])) for a in attrs)

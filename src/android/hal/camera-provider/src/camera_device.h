@@ -99,7 +99,7 @@ class CameraSession : public device::BnCameraDeviceSession {
   void workerLoop();
   void process(Request& r);
   void complete(Request& r, const std::vector<bool>& fenceOk);
-  void fail(Request& r, const char* why);
+  void fail(Request& r, const char* reason);
   void deliver(const std::vector<device::NotifyMsg>& msgs, device::CaptureResult result);
   bool fillBuffer(const OutBuffer& b, const camera_metadata_t* settings, int* releaseFence);
   void openStreamLocked(const HostMode& mode, int32_t maxFps);

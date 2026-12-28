@@ -242,7 +242,7 @@ def peer_allowed(sock, uid, cgroup_root):
     return True, ""
 
 
-def log_refusal(why):
+def log_refusal(reason):
     """log a refused connection if REFUSAL_LOG_S passed since the last refusal line"""
     now = time.monotonic()
     if STATE["refusal_logged"] is not None and now - STATE["refusal_logged"] < REFUSAL_LOG_S:
@@ -250,7 +250,7 @@ def log_refusal(why):
         return
     more = STATE["refusals_unlogged"]
     log("refused a connection from %s%s" %
-        (why, " unlogged_refusals=%d" % more if more else ""))
+        (reason, " unlogged_refusals=%d" % more if more else ""))
     STATE["refusal_logged"] = now
     STATE["refusals_unlogged"] = 0
 
@@ -275,13 +275,13 @@ def serve(path, peer_uid, peer_cgroup):
             conn, _ = server.accept()
             with conn:
                 try:
-                    allowed, why = peer_allowed(conn, peer_uid, peer_cgroup)
+                    allowed, reason = peer_allowed(conn, peer_uid, peer_cgroup)
                 except Exception as e:
-                    allowed, why = False, "a peer where peer_allowed raised %s" % type(e).__name__
+                    allowed, reason = False, "a peer where peer_allowed raised %s" % type(e).__name__
                 if allowed:
                     serve_connection(conn)
                 else:
-                    log_refusal(why)
+                    log_refusal(reason)
             if STATE["stopping"]:
                 return
 
