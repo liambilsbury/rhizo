@@ -6224,6 +6224,8 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
             exited_joiner = active.pop(exited_pid, None)
             if exited_joiner is None:
                 slog(f"process {exited_pid} exited (status={status}), not a tracked joiner")
+                if exited_pid == first_g:
+                    core.drop_device_filter_link()
                 if exited_pid == first_g and end_fd >= 0:
                     report_sandbox_end(end_fd, status, slog)
                     end_fd = -1
@@ -6251,6 +6253,7 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
             joiner_pid = os.fork()
             if joiner_pid == 0:
                 os.close(holder_fd)
+                core.drop_device_filter_link()
                 try:
                     code = _join_and_exec_init(pid1, hentry, instance_id)
                 except BaseException as e:
