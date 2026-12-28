@@ -4,7 +4,7 @@
  
     /* do not use winsys returns for guest storage info of classic resource */
     if (!res->blob_mem) {
-+      /* use plane 0 for a plane with a separate dma-buf, or virglrenderer fails the sampler view */
++      /* use plane 0 for a plane with a separate dma-buf */
 +      if (plane_offset == 0)
 +         plane = 0;
        winsys_stride = 0;

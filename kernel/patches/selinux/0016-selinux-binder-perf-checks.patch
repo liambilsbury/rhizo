@@ -43,8 +43,8 @@ index b3011ae79..4dc35aca3 100644
   * security identifier @tsid for @cred's namespace and all ancestors
   * to determine whether the @requested permissions are granted for the
 - * specified (@driver, @xperm) pair.
-+ * specified (@driver, @xperm) pair. An ancestor decides only the global
-+ * part of an access to an object @owner names as @cred's own namespace's.
++ * specified (@driver, @xperm) pair. Ancestors check only the global
++ * permissions if @cred's namespace owns the object.
   * Audit the granting or denial of permissions in accordance with the policy.
   * Return %0 if the @requested permissions are granted, -%EACCES if any
   * permissions are denied, or another -errno upon other errors.
@@ -80,7 +80,7 @@ index b3011ae79..4dc35aca3 100644
  
  	return 0;
  }
-@@ -1505,8 +1532,33 @@ int cred_self_has_perm_noaudit(const struct cred *cred, u16 tclass,
+@@ -1505,8 +1532,32 @@ int cred_self_has_perm_noaudit(const struct cred *cred, u16 tclass,
  int cred_tsid_has_perm(const struct cred *cred, u32 tsid, u16 tclass,
  		       u32 requested, struct common_audit_data *ad)
  {
@@ -97,9 +97,8 @@ index b3011ae79..4dc35aca3 100644
 + * @requested: requested permissions, interpreted based on @tclass
 + * @ad: auxiliary audit data
 + *
-+ * As cred_tsid_has_perm(), but an ancestor decides only the global part of
-+ * an access to an object @owner names as @cred's own namespace's, and
-+ * audits nothing for the rest.
++ * As cred_tsid_has_perm(), but ancestors check only the global permissions
++ * if @cred's namespace owns the object.
 + * Return %0 if all @requested permissions are granted, -%EACCES if any
 + * permissions are denied, or another -errno upon other errors.
 + */
@@ -168,7 +167,7 @@ index b3011ae79..4dc35aca3 100644
  /**
   * cred_other_has_perm - Check and audit permissions on a (cred, other-cred) pair
   * @cred: subject credentials
-@@ -1738,26 +1822,31 @@ int cred_other_has_perm(const struct cred *cred, const struct cred *other,
+@@ -1738,26 +1822,30 @@ int cred_other_has_perm(const struct cred *cred, const struct cred *other,
  			u16 tclass, u32 requested,
  			struct common_audit_data *ad)
  {
@@ -203,9 +202,8 @@ index b3011ae79..4dc35aca3 100644
 + * @requested: requested permissions, interpreted based on @tclass
 + * @ad: auxiliary audit data
 + *
-+ * As cred_other_has_perm(), but the peer's namespace owns the object, so an
-+ * ancestor of a namespace decides only the global part of an access between
-+ * two of its tasks, and audits nothing for the rest.
++ * As cred_other_has_perm(), but ancestors check only the global permissions
++ * between two tasks of a namespace.
 + * Return %0 if all @requested permissions are granted, -%EACCES if any
 + * permissions are denied, or another -errno upon other errors.
 + */

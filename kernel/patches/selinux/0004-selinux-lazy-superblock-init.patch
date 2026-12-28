@@ -115,7 +115,7 @@ index 6b3db40b546..03b84dd3fe8 100644
 +	    !selinux_initialized(current_selinux_state))
 +		return;
 +
-+	/* skip xattr-labelled superblocks */
++	/* skip xattr-labeled superblocks */
 +	if (!may_wait &&
 +	    ((flags & SE_SBNATIVE) ||
 +	     security_fs_use(current_selinux_state, sb->s_type->name,

@@ -31,7 +31,7 @@ make_tree() {
   git -C "$src" add -A
   git -C "$src" -c user.name=rhizo-kernel -c user.email=kernel@localhost commit -q -m "$base"
   for p in "${order[@]}"; do
-    git -C "$src" apply "$root/kernel/patches/$p.patch" || die "git apply $p.patch failed on $base"
+    git -C "$src" apply "$root/kernel/patches/wifi/$p.patch" || die "git apply $p.patch failed on $base"
   done
   echo "$src"
 }
@@ -64,8 +64,8 @@ export_patches() {
   git -C "$src" add -A
   for p in "${order[@]}"; do
     # shellcheck disable=SC2086
-    git -C "$src" diff --cached --abbrev=11 -- ${paths[$p]} > "$root/kernel/patches/$p.patch"
-    echo "kernel/patches/$p.patch"
+    git -C "$src" diff --cached --abbrev=11 -- ${paths[$p]} > "$root/kernel/patches/wifi/$p.patch"
+    echo "kernel/patches/wifi/$p.patch"
   done
 }
 

@@ -6,7 +6,7 @@ index 29741d804..c6df90072 100644
  				 FILESYSTEM__ASSOCIATE, NULL);
  }
  
-+/* return the SID of superblock @sb in @state's own policy */
++/* return the SID of superblock @sb in @state's policy */
 +static u32 sb_sid_for_state(struct selinux_state *state,
 +			    const struct super_block *sb)
 +{
@@ -214,7 +214,7 @@ index a2dd82e4f..fb1bf7ade 100644
  #define SE_SBNATIVE	 0x1000
  #define SE_SBINITNSDEFER 0x2000	/* deferred in the init namespace */
  #define SE_SBINITFAIL	 0x4000	/* lazy initialization failed */
-+#define SE_SBNSLABEL	 0x8000	/* labelled in a non-init namespace */
++#define SE_SBNSLABEL	 0x8000	/* labeled in a non-init namespace */
  
  #define CONTEXT_STR	"context"
  #define FSCONTEXT_STR	"fscontext"

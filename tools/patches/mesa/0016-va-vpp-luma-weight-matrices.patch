@@ -100,7 +100,7 @@
     return !util_format_is_yuv(format);
  }
  
-+/* return the MatrixCoefficients code of a colour standard */
++/* return the MatrixCoefficients code of a color standard */
 +static unsigned
 +vlVaMatrixCoefficients(VAProcColorStandardType standard,
 +                       const VAProcColorProperties *props)

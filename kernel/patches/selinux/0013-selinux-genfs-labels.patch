@@ -2,20 +2,17 @@ diff --git a/fs/kernfs/mount.c b/fs/kernfs/mount.c
 index a57399021..870f252af 100644
 --- a/fs/kernfs/mount.c
 +++ b/fs/kernfs/mount.c
-@@ -187,6 +187,35 @@ struct kernfs_root *kernfs_root_from_sb(struct super_block *sb)
+@@ -187,6 +187,32 @@ struct kernfs_root *kernfs_root_from_sb(struct super_block *sb)
  	return NULL;
  }
  
 +/**
 + * kernfs_walk_supers - call a function on each super_block of a hierarchy
 + * @kn: a node of the hierarchy
-+ * @fn: the function to call with each super_block of @kn's hierarchy
++ * @fn: the function to call, which must not add or remove nodes
 + * @arg: the argument to pass to @fn
 + *
-+ * @fn runs with the hierarchy's super_block list read-locked and must not
-+ * add or remove nodes.  The walk stops at the first nonzero return.
-+ *
-+ * Return: the first nonzero return of @fn, or 0.
++ * Return: the first nonzero return of @fn, which stops the walk, or 0.
 + */
 +int kernfs_walk_supers(struct kernfs_node *kn,
 +		       int (*fn)(struct super_block *sb, void *arg),

@@ -145,7 +145,7 @@ index 00000000000..2263dc7da01
 +
 +static struct genl_family rhizo_wlan_family;
 +
-+/* hand a frame to the other end while connected */
++/* send a frame to the other end if connected */
 +static netdev_tx_t rhizo_wlan_xmit(struct sk_buff *skb, struct net_device *dev)
 +{
 +	struct rhizo_wlan_end *end = netdev_priv(dev);
@@ -794,7 +794,7 @@ index 00000000000..2263dc7da01
 +	return a[0] >= 'A' && a[0] <= 'Z' && a[1] >= 'A' && a[1] <= 'Z';
 +}
 +
-+/* return why a CREATE's values are unusable and set @bad */
++/* return the reason a CREATE is invalid and set @bad */
 +static const char *rhizo_wlan_check_config(const struct rhizo_wlan_config *cfg,
 +					   struct nlattr **attrs,
 +					   struct nlattr **bad)
@@ -1051,7 +1051,7 @@ index 00000000000..2263dc7da01
 +	.n_small_ops	= ARRAY_SIZE(rhizo_wlan_ops),
 +};
 +
-+/* destroy a dying namespace's pairs ahead of cfg80211's exit */
++/* destroy a namespace's pairs before the cfg80211 exit */
 +static void __net_exit rhizo_wlan_net_exit(struct net *net)
 +{
 +	struct rhizo_wlan_pair *pair, *tmp;

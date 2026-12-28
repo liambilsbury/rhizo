@@ -14,7 +14,7 @@ diff --git a/drivers/android/Kconfig b/drivers/android/Kconfig
 index e2e402c9d17..f00263a51bd 100644
 --- a/drivers/android/Kconfig
 +++ b/drivers/android/Kconfig
-@@ -51,6 +51,16 @@ config ANDROID_BINDER_DEVICES
+@@ -51,6 +51,13 @@ config ANDROID_BINDER_DEVICES
  	  created. Each binder device has its own context manager, and is
  	  therefore logically separated from the other devices.
  
@@ -23,10 +23,7 @@ index e2e402c9d17..f00263a51bd 100644
 +	depends on SHMEM
 +	default n
 +	help
-+	  Provides /dev/ashmem, the Android shared memory ioctl interface,
-+	  backed by shmem files. Android userspace opens it to share memory
-+	  between processes, so it is needed to run that userspace on a
-+	  mainline kernel, where the staging driver was removed.
++	  The Android shared memory device, /dev/ashmem.
 +
  config ANDROID_BINDER_ALLOC_KUNIT_TEST
  	tristate "KUnit Tests for Android Binder Alloc" if !KUNIT_ALL_TESTS

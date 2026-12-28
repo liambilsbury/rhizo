@@ -40,9 +40,9 @@ mkdir -p "$out"; out=$(cd "$out" && pwd)
 [[ -z "$(ls -A "$out")" ]] || { echo "$out is not empty" >&2; exit 1; }
 git -C "$cache/linux" worktree add -f --detach "$out/tree" "$base"
 git -C "$out/tree" -c user.name=rhizo-kernel -c user.email=kernel@localhost am -q "$root"/kernel/series/*.patch
-for p in "$root"/kernel/patches/*.patch; do
+while read -r p; do
   git -C "$out/tree" apply "$p" || { echo "git apply ${p##*/} failed" >&2; exit 1; }
-done
+done < <(printf '%s\n' "$root"/kernel/patches/*/*.patch | awk -F/ '{print $NF, $0}' | sort | cut -d' ' -f2-)
 git -C "$out/tree" add -A
 git -C "$out/tree" -c user.name=rhizo-kernel -c user.email=kernel@localhost commit -q -m "rhizo kernel patches"
 "$root/kernel/configure.sh" "$out/tree" "$cfg" "$distro"

@@ -16,7 +16,7 @@ index 4dc35aca3..71ad48c05 100644
  /**
   * avc_add_callback - Register a callback for security events.
 - * @callback: callback function
-+ * @callback: callback function, given the namespace whose AVC the event is in
++ * @callback: callback function, called with the event's namespace
   * @events: security events
   *
   * Register a callback function for events in the set @events.
@@ -34,7 +34,7 @@ index 4dc35aca3..71ad48c05 100644
  /**
   * avc_ss_reset - Flush the cache and revalidate migrated permissions.
 - * @avc: the access vector cache
-+ * @state: the namespace whose access vector cache is reset
++ * @state: the namespace to reset
   * @seqno: policy sequence number
   */
 -int avc_ss_reset(struct selinux_avc *avc, u32 seqno)
@@ -58,17 +58,17 @@ index 4dc35aca3..71ad48c05 100644
  }
  
 +/**
-+ * selinux_state_policy_object_has_perm - Check a policy-labelled object per level
++ * selinux_state_policy_object_has_perm - Check permissions on a policy-labeled object
 + * @state: SELinux state of the subject
 + * @ssid: source security identifier in @state
-+ * @object_sid: gives the SID a namespace's own policy gives the object
++ * @object_sid: gets the object's SID in a namespace
 + * @arg: the object, passed to @object_sid
 + * @tclass: target security class
 + * @requested: requested permissions, interpreted based on @tclass
 + * @ad: auxiliary audit data
 + *
-+ * As selinux_state_has_perm(), but each namespace checks the object by the SID
-+ * its own policy gives it, such as a port, node or interface label.
++ * As selinux_state_has_perm(), but each namespace checks the SID its policy
++ * assigns to the object.
 + * Return %0 if all @requested permissions are granted, -%EACCES if any
 + * permissions are denied, or another -errno upon other errors.
 + */
@@ -541,7 +541,7 @@ index 3b3601b29..f7ef96a31 100644
  static atomic_t selinux_nsnum = ATOMIC_INIT(0);
  
 -#ifdef CONFIG_SECURITY_SELINUX_NS
- /* return the number of SELinux namespaces alive */
+ /* return the number of SELinux namespaces */
  unsigned int selinux_ns_count(void)
  {
  	return atomic_read(&selinux_nsnum);
@@ -586,8 +586,8 @@ index 57d4239cf..e607975e1 100644
   * Description:
 - * Search the pkey table and return the matching record.  If an entry
 - * can not be found in the table return NULL.
-+ * Search the pkey table and return the record @selns's policy gave.  If an
-+ * entry can not be found in the table return NULL.
++ * Search the pkey table and return the record of @selns.  If an entry can
++ * not be found in the table return NULL.
   *
   */
 -static struct sel_ib_pkey *sel_ib_pkey_find(u64 subnet_prefix, u16 pkey_num)
@@ -610,7 +610,7 @@ index 57d4239cf..e607975e1 100644
  
  /**
   * sel_ib_pkey_sid_slow - Lookup the SID of a pkey using the policy
-+ * @state: SELinux state whose policy labels the pkey
++ * @state: SELinux state to query
   * @subnet_prefix: subnet prefix
   * @pkey_num: pkey number
   * @sid: pkey SID
@@ -658,7 +658,7 @@ index 57d4239cf..e607975e1 100644
  
  /**
   * sel_ib_pkey_sid - Lookup the SID of a PKEY
-+ * @state: SELinux state whose policy labels the pkey
++ * @state: SELinux state to query
   * @subnet_prefix: subnet_prefix
   * @pkey_num: pkey number
   * @sid: pkey SID
@@ -689,11 +689,11 @@ index 57d4239cf..e607975e1 100644
  /**
 - * sel_ib_pkey_flush - Flush the entire pkey table
 + * sel_ib_pkey_flush - Flush a namespace's entries from the pkey table
-+ * @state: SELinux state whose entries go, or NULL for every entry
++ * @state: SELinux state to flush, or NULL for every state
   *
   * Description:
 - * Remove all entries from the pkey table
-+ * Remove the entries @state's policy gave, or all of them, from the pkey table
++ * Remove the entries of @state, or every entry, from the pkey table
   *
   */
 -void sel_ib_pkey_flush(void)
@@ -727,7 +727,7 @@ index 4b25da3f1..528f17f83 100644
 +
  /**
   * selinux_audit_rule_avc_callback - update the audit LSM rules on AVC events.
-+ * @state: the SELinux namespace whose AVC the event is in
++ * @state: the SELinux namespace of the event
   * @event: the AVC event
   *
   * Update any audit LSM rules based on the AVC event specified in @event.
@@ -870,7 +870,7 @@ index 8ccb6b4d7..59388c8c9 100644
  	int ifindex; /* device index */
  	u32 sid; /* SID for this interface */
 -	struct selinux_state *state; /* SELinux state */
-+	u64 selns; /* id of the namespace whose policy gave sid */
++	u64 selns; /* id of the namespace that set sid */
  };
  
  struct netnode_security_struct {
@@ -879,14 +879,14 @@ index 8ccb6b4d7..59388c8c9 100644
  	u32 sid; /* SID for this node */
  	u16 family; /* address family */
 -	struct selinux_state *state; /* SELinux state */
-+	u64 selns; /* id of the namespace whose policy gave sid */
++	u64 selns; /* id of the namespace that set sid */
  };
  
  struct netport_security_struct {
  	u32 sid; /* SID for this node */
  	u16 port; /* port number */
  	u8 protocol; /* transport protocol */
-+	u64 selns; /* id of the namespace whose policy gave sid */
++	u64 selns; /* id of the namespace that set sid */
  };
  
  struct sk_security_struct {
@@ -894,7 +894,7 @@ index 8ccb6b4d7..59388c8c9 100644
  	u64 subnet_prefix; /* Port subnet prefix */
  	u16 pkey; /* PKey number */
  	u32 sid; /* SID of pkey */
-+	u64 selns; /* id of the namespace whose policy gave sid */
++	u64 selns; /* id of the namespace that set sid */
  };
  
  struct bpf_security_struct {
@@ -965,12 +965,12 @@ index 4ea57c233..e5ccae52c 100644
  /**
 - * sel_netif_flush - Flush the entire network interface table
 + * sel_netif_flush - Flush a namespace's entries from the network interface table
-+ * @state: SELinux state whose entries go, or NULL for every entry
++ * @state: SELinux state to flush, or NULL for every state
   *
   * Description:
 - * Remove all entries from the network interface table.
-+ * Remove the entries @state's policy gave, or all of them, from the network
-+ * interface table.
++ * Remove the entries of @state, or every entry, from the network interface
++ * table.
   *
   */
 -void sel_netif_flush(void)
@@ -1032,7 +1032,7 @@ index 06ce45f62..3cda83442 100644
   * Query the SELinux security server to lookup the correct SID for the given
   * security attributes.  If the query is successful, cache the result to speed
 - * up future lookups.  Returns zero on success, negative values on failure.
-+ * up future lookups.  Below the init namespace, map the packet's own
++ * up future lookups.  Below the init namespace, map the packet's
 + * attributes.  Returns zero on success, negative values on failure.
   *
   */
@@ -1169,18 +1169,17 @@ index f1dd9eded..43154cc44 100644
  		sel_netnode_insert(new);
  	} else
  		kfree(new);
-@@ -276,13 +275,15 @@ int sel_netnode_sid(struct selinux_state *state, const void *addr, u16 family,
+@@ -276,13 +275,14 @@ int sel_netnode_sid(struct selinux_state *state, const void *addr, u16 family,
  }
  
  /**
 - * sel_netnode_flush - Flush the entire network address table
 + * sel_netnode_flush - Flush a namespace's entries from the network address table
-+ * @state: SELinux state whose entries go, or NULL for every entry
++ * @state: SELinux state to flush, or NULL for every state
   *
   * Description:
 - * Remove all entries from the network address table.
-+ * Remove the entries @state's policy gave, or all of them, from the network
-+ * address table.
++ * Remove the entries of @state, or every entry, from the network address table.
   *
   */
 -void sel_netnode_flush(void)
@@ -1237,9 +1236,8 @@ index 0890f7d38..fcfcc2061 100644
   *
   * Description:
 - * Search the network port table and return the matching record.  If an entry
-- * can not be found in the table return NULL.
-+ * Search the network port table and return the record @selns's policy gave.
-+ * If an entry can not be found in the table return NULL.
++ * Search the network port table and return the record of @selns.  If an entry
+  * can not be found in the table return NULL.
   *
   */
 -static struct sel_netport *sel_netport_find(u8 protocol, u16 pnum)
@@ -1270,7 +1268,7 @@ index 0890f7d38..fcfcc2061 100644
  
  /**
   * sel_netport_sid_slow - Lookup the SID of a network address using the policy
-+ * @state: SELinux state whose policy labels the port
++ * @state: SELinux state to query
   * @protocol: protocol
   * @pnum: port
   * @sid: port SID
@@ -1317,7 +1315,7 @@ index 0890f7d38..fcfcc2061 100644
  
  /**
   * sel_netport_sid - Lookup the SID of a network port
-+ * @state: SELinux state whose policy labels the port
++ * @state: SELinux state to query
   * @protocol: protocol
   * @pnum: port
   * @sid: port SID
@@ -1327,11 +1325,11 @@ index 0890f7d38..fcfcc2061 100644
 - * possible.  First the port table is queried, but if an entry can't be found
 - * then the policy is queried and the result is added to the table to speedup
 - * future queries.  Returns zero on success, negative values on failure.
-+ * This function determines the SID @state's policy gives a network port using
-+ * the fastest method possible.  First the port table is queried, but if an
-+ * entry can't be found then the policy is queried and the result is added to
-+ * the table to speedup future queries.  Returns zero on success, negative
-+ * values on failure.
++ * This function determines the SID of a network port in @state using the
++ * fastest method possible.  First the port table is queried, but if an entry
++ * can't be found then the policy is queried and the result is added to the
++ * table to speedup future queries.  Returns zero on success, negative values
++ * on failure.
   *
   */
 -int sel_netport_sid(u8 protocol, u16 pnum, u32 *sid)
@@ -1346,7 +1344,7 @@ index 0890f7d38..fcfcc2061 100644
  	if (likely(port != NULL)) {
  		*sid = port->psec.sid;
  		rcu_read_unlock();
-@@ -192,17 +201,19 @@ int sel_netport_sid(u8 protocol, u16 pnum, u32 *sid)
+@@ -192,17 +201,18 @@ int sel_netport_sid(u8 protocol, u16 pnum, u32 *sid)
  	}
  	rcu_read_unlock();
  
@@ -1357,12 +1355,11 @@ index 0890f7d38..fcfcc2061 100644
  /**
 - * sel_netport_flush - Flush the entire network port table
 + * sel_netport_flush - Flush a namespace's entries from the network port table
-+ * @state: SELinux state whose entries go, or NULL for every entry
++ * @state: SELinux state to flush, or NULL for every state
   *
   * Description:
 - * Remove all entries from the network address table.
-+ * Remove the entries @state's policy gave, or all of them, from the network
-+ * port table.
++ * Remove the entries of @state, or every entry, from the network port table.
   *
   */
 -void sel_netport_flush(void)

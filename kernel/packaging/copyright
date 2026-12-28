@@ -84,7 +84,7 @@ Files: kernel/patches/*
 Copyright: 2026 Liam Bilsbury
 License: GPL-2.0-only
 
-Files: kernel/patches/0021-*
+Files: kernel/patches/other/0021-*
 Copyright: 2026 Liam Bilsbury
  2008 Google Inc.
 License: GPL-2.0-only and (GPL-2.0 with Linux-syscall-note exception or Apache-2.0)

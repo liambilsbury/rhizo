@@ -314,7 +314,7 @@ index c6df90072..c2e1ac144 100644
  	return 0;
  }
  
-+/* return the SID one namespace level gives an object made by the task at that level */
++/* return a level's SID for an object the task makes */
 +typedef u32 (*level_sid_fn)(const struct cred_security_struct *lvl,
 +			    const void *arg);
 +
@@ -345,7 +345,7 @@ index c6df90072..c2e1ac144 100644
 +	return out;
 +}
 +
-+/* return the task's own SID at a level */
++/* return the task's SID at a level */
 +static u32 level_task_sid(const struct cred_security_struct *lvl,
 +			  const void *arg)
 +{

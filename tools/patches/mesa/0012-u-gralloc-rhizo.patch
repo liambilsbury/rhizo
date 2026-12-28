@@ -189,7 +189,7 @@
 +   return gr->fallback->ops.get_buffer_basic_info(gr->fallback, hnd, out);
 +}
 +
-+/* set the YUV-to-RGB matrix and range a Dataspace names */
++/* set the YUV-to-RGB matrix and range of a Dataspace */
 +static void
 +rhizo_color_from_dataspace(int ds, struct u_gralloc_buffer_color_info *out)
 +{

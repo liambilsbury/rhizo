@@ -7,7 +7,7 @@ index 7249786f9..5e03fd90f 100644
  static atomic_t selinux_nsnum = ATOMIC_INIT(0);
  
 +#ifdef CONFIG_SECURITY_SELINUX_NS
-+/* return the number of SELinux namespaces alive */
++/* return the number of SELinux namespaces */
 +unsigned int selinux_ns_count(void)
 +{
 +	return atomic_read(&selinux_nsnum);
@@ -37,7 +37,7 @@ index ecb13edf8..9bb4792c1 100644
  #ifdef CONFIG_SECURITY_SELINUX_NS
  	SEL_MAXNS,	    /* maximum number of SELinux namespaces */
  	SEL_MAXNSDEPTH,	    /* maximum depth of SELinux namespaces */
-+	SEL_NSCOUNT,	    /* number of SELinux namespaces alive */
++	SEL_NSCOUNT,	    /* number of SELinux namespaces */
  #endif
  	SEL_INO_NEXT,	/* The next inode number to use */
  };
