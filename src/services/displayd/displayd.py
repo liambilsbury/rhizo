@@ -22,8 +22,8 @@ HOST_DATA = RUN_ROOT + "/data/"
 CONTROL_OUT = HOST_DATA + "rhizo_control/control.out"
 CONTROL_IN = "/data/rhizo_control/control"
 SCALED_RE = re.compile(r"^display scaled id=(\d+) port=(\d+) scale=(\d+(?:\.\d+)?) dpi=(\d+)")
-BORN_RE = re.compile(r"^display (?:pooled|powered|added) id=(\d+) port=(\d+)")
-GONE_RE = re.compile(r"^display (?:remove id=(\d+) ok|spare-released id=(\d+))")
+ADDED_RE = re.compile(r"^display (?:pooled|powered|added) id=(\d+) port=(\d+)")
+REMOVED_RE = re.compile(r"^display (?:remove id=(\d+) ok|spare-released id=(\d+))")
 CURSOR_UNKNOWN_RE = re.compile(r"^display cursor-unknown id=(\d+) port=(-?\d+) digest=(\d+)")
 BASE_SCALE = 1
 
@@ -108,11 +108,11 @@ def android(cmd):
     return out[:out.rindex(DONE)]
 
 
-def announce_born(composer_id, port):
-    """reset the density override and call tell_composer_cursor_scale"""
+def init_display(composer_id, port):
+    """reset the density override and call send_composer_cursor_scale"""
     if composer_id not in _density_checked and reset_density_override(port):
         _density_checked.add(composer_id)
-    return tell_composer_cursor_scale(composer_id, port)
+    return send_composer_cursor_scale(composer_id, port)
 
 
 _density_checked = set()
@@ -130,14 +130,14 @@ def reset_density_override(port):
         android("wm density reset -d %s" % logical)
         log("display %s (port %d) density override reset (%s)"
             % (logical, port, " ".join(out.split())))
-    remember_base(port, logical)
+    set_base(port, logical)
     return True
 
 
 _base = {}
 
 
-def remember_base(port, logical, reported_dpi=None):
+def set_base(port, logical, reported_dpi=None):
     """set _base[port] to (physical_density, device_dpi) when device_dpi is within 1 of reported_dpi"""
     physical = physical_density(logical)
     held = device_dpi(port)
@@ -325,7 +325,7 @@ def acceleration_off():
     return None
 
 
-def tell_composer_cursor_scale(composer_id, port):
+def send_composer_cursor_scale(composer_id, port):
     """write display cursor-scale to the composer control fifo"""
     dump = android("dumpsys input") or ""
     off = False
@@ -346,7 +346,7 @@ def tell_composer_cursor_scale(composer_id, port):
     log("composer display %s (port %d) cursor-scale %d/1000%s"
         % (composer_id, port, milli,
            " accel=1" if accel else ""))
-    return "told"
+    return "sent"
 
 
 def apply(composer_id, port, scale, dpi):
@@ -366,9 +366,9 @@ def apply(composer_id, port, scale, dpi):
                 % (logical, port, " ".join((got or "no output").split())))
         else:
             log("display %s (port %d) density reset" % (logical, port))
-            remember_base(port, logical, dpi)
-        if tell_composer_cursor_scale(composer_id, port) == UNBOUND:
-            log("display %s (port %d) tell_composer_cursor_scale returned unbound" % (logical, port))
+            set_base(port, logical, dpi)
+        if send_composer_cursor_scale(composer_id, port) == UNBOUND:
+            log("display %s (port %d) send_composer_cursor_scale returned unbound" % (logical, port))
         return True
     held = device_dpi(port)
     if held is None:
@@ -390,8 +390,8 @@ def apply(composer_id, port, scale, dpi):
             return False
         log("display %s (port %d) density %d at scale %g without override"
             % (logical, port, want, scale))
-        if tell_composer_cursor_scale(composer_id, port) == UNBOUND:
-            log("display %s (port %d) tell_composer_cursor_scale returned unbound" % (logical, port))
+        if send_composer_cursor_scale(composer_id, port) == UNBOUND:
+            log("display %s (port %d) send_composer_cursor_scale returned unbound" % (logical, port))
         return True
     android("wm density %d -d %s" % (want, logical))
     got = android("wm density -d %s" % logical) or ""
@@ -405,8 +405,8 @@ def apply(composer_id, port, scale, dpi):
         return True
     log("display %s (port %d) density=%d physical=%d device_dpi=%g scale=%g composer_dpi=%d"
         % (logical, port, want, physical, held, scale, dpi))
-    if tell_composer_cursor_scale(composer_id, port) == UNBOUND:
-        log("display %s (port %d) tell_composer_cursor_scale returned unbound" % (logical, port))
+    if send_composer_cursor_scale(composer_id, port) == UNBOUND:
+        log("display %s (port %d) send_composer_cursor_scale returned unbound" % (logical, port))
     return True
 
 
@@ -417,7 +417,7 @@ CONTROLLER_RE = re.compile(r"^\s*(-?\d+)\s*:\s*PointerController:", re.M)
 RESOLVED_TYPE_RE = re.compile(r"resolvedPointerType:\s*(-?\d+)")
 POINTER_GREP = ("dumpsys input | grep -E "
                 "'PointerControllers:|DrawingTabletControllers:|PointerController:|resolvedPointerType:'")
-POINTER_TYPE_SETTLE_S = 0.15
+POINTER_TYPE_DELAY_S = 0.15
 
 
 def resolved_pointer_type(dump, logical):
@@ -439,7 +439,7 @@ def resolved_pointer_type(dump, logical):
     return None
 
 
-def tell_composer_pointer_type(composer_id, port, digest, sleep=time.sleep):
+def send_composer_pointer_type(composer_id, port, digest, sleep=time.sleep):
     """write display cursor-type for the resolvedPointerType of the display"""
     logical = logical_id_for_port(port)
     if logical is None:
@@ -449,7 +449,7 @@ def tell_composer_pointer_type(composer_id, port, digest, sleep=time.sleep):
         log("display %s (port %d) has no resolvedPointerType in dumpsys input for cursor image %d"
             % (logical, port, digest))
         return False
-    sleep(POINTER_TYPE_SETTLE_S)
+    sleep(POINTER_TYPE_DELAY_S)
     if android("echo display cursor-type %s %d %d > %s" % (composer_id, digest, pointer_type, CONTROL_IN)) is None:
         log("failed to write display cursor-type for composer display %s" % composer_id)
         return False
@@ -516,11 +516,11 @@ def start_offset(path, pid):
 
 def plan(lines):
     """return the (kind, args) actions for control.out lines"""
-    gone_after = {}
+    removed_at = {}
     for i, line in enumerate(lines):
-        m = GONE_RE.match(line.strip())
+        m = REMOVED_RE.match(line.strip())
         if m:
-            gone_after[int(m.group(1) or m.group(2))] = i
+            removed_at[int(m.group(1) or m.group(2))] = i
     out = []
     last_cursor = {}
     for i, line in enumerate(lines):
@@ -532,7 +532,7 @@ def plan(lines):
         m = CURSOR_UNKNOWN_RE.match(text)
         if m:
             cid = int(m.group(1))
-            if last_cursor[cid] == i and gone_after.get(cid, -1) < i:
+            if last_cursor[cid] == i and removed_at.get(cid, -1) < i:
                 out.append(("cursor", (cid, int(m.group(2)), int(m.group(3)))))
             continue
         m = SCALED_RE.match(text)
@@ -540,16 +540,16 @@ def plan(lines):
             cid, port, scale, dpi = m.groups()
             out.append(("scaled", (int(cid), int(port), float(scale), int(dpi))))
             continue
-        m = BORN_RE.match(text)
+        m = ADDED_RE.match(text)
         if m:
             cid = int(m.group(1))
-            if gone_after.get(cid, -1) > i:
+            if removed_at.get(cid, -1) > i:
                 continue
-            out.append(("born", (cid, int(m.group(2)))))
+            out.append(("added", (cid, int(m.group(2)))))
             continue
-        m = GONE_RE.match(text)
+        m = REMOVED_RE.match(text)
         if m:
-            out.append(("gone", (int(m.group(1) or m.group(2)),)))
+            out.append(("removed", (int(m.group(1) or m.group(2)),)))
     return out
 
 
@@ -625,19 +625,19 @@ def main():
                 tail += chunk
                 lines = tail.split("\n")
                 tail = lines.pop()
-                if any(BORN_RE.match(l.strip()) or SCALED_RE.match(l.strip()) for l in lines):
+                if any(ADDED_RE.match(l.strip()) or SCALED_RE.match(l.strip()) for l in lines):
                     for entry in list(pending.values()) + list(scales.values()):
                         entry[1], entry[2] = _now(), False
                 for kind, args in plan(lines):
                     if kind == "cursor":
-                        tell_composer_pointer_type(*args)
+                        send_composer_pointer_type(*args)
                     elif kind == "scaled":
                         _scales[args[0]] = args[2]
                         default_due = True
                         scales.pop(args[0], None)
                         if not apply(*args):
                             scales[args[0]] = [args, _now(), False]
-                    elif kind == "born":
+                    elif kind == "added":
                         cid, port = args
                         for other in [c for c, e in pending.items() if c != cid and e[0] == port]:
                             del pending[other]
@@ -654,23 +654,23 @@ def main():
                         scales.pop(args[0], None)
                         _density_checked.discard(args[0])
             for cid in list(scales):
-                args, since, parked = scales[cid]
-                if parked:
+                args, since, logged = scales[cid]
+                if logged:
                     continue
                 if apply(*args):
                     del scales[cid]
                 elif _now() - since > PENDING_LOG_S:
-                    log("composer display %s (port %d) parked with apply False for %ds at scale %g"
+                    log("composer display %s (port %d) apply returned False for %ds at scale %g"
                         % (cid, args[1], PENDING_LOG_S, args[2]))
                     scales[cid][2] = True
             for cid in list(pending):
-                port, since, parked = pending[cid]
-                if parked:
+                port, since, logged = pending[cid]
+                if logged:
                     continue
-                if announce_born(cid, port) != UNBOUND:
+                if init_display(cid, port) != UNBOUND:
                     del pending[cid]
                 elif _now() - since > PENDING_LOG_S:
-                    log("composer display %s (port %d) parked with announce_born unbound for %ds"
+                    log("composer display %s (port %d) init_display returned UNBOUND for %ds"
                         % (cid, port, PENDING_LOG_S))
                     pending[cid][2] = True
             if default_due and follow_default_display():

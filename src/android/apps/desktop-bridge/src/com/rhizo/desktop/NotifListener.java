@@ -85,16 +85,16 @@ public class NotifListener extends NotificationListenerService {
         BridgeService.enqueue(this, obj);
     }
 
-    // remove the notification from mActive and queue notif_gone
+    // remove the notification from mActive and queue notif_removed
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         mActive.remove(sbn.getKey());
         JSONObject obj = new JSONObject();
         try {
-            obj.put("t", "notif_gone");
+            obj.put("t", "notif_removed");
             obj.put("key", sbn.getKey());
         } catch (JSONException e) {
-            Logs.e("failed to build notif_gone payload", e);
+            Logs.e("failed to build notif_removed payload", e);
             return;
         }
         BridgeService.enqueue(this, obj);

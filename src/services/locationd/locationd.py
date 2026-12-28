@@ -271,7 +271,7 @@ class Relay:
         self.bus = None
         self.pending.clear()
         self.getclient = None
-        self.forget()
+        self.drop_client()
         if self.hals:
             self.reset("unavailable", "no-bus")
 
@@ -313,7 +313,7 @@ class Relay:
         """call DeleteClient for path"""
         self.call("delete", GC_MANAGER, GC_MANAGER_IFACE, "DeleteClient", "o", (path,), client=path)
 
-    def forget(self):
+    def drop_client(self):
         """drop the client without a call to GeoClue"""
         self.client = None
         self.owner = None
@@ -323,7 +323,7 @@ class Relay:
         """drop the client, notify the HALs and schedule a retry"""
         if self.client:
             self.release(self.client)
-        self.forget()
+        self.drop_client()
         self.state(value, reason)
         self.phase = "retry"
         self.deadline = time.monotonic() + RETRY_S
@@ -334,7 +334,7 @@ class Relay:
             self.call("stop", self.client, GC_CLIENT_IFACE, "Stop")
             self.release(self.client)
             log("stopped and deleted the GeoClue client after %d fixes" % self.fixes)
-        self.forget()
+        self.drop_client()
         self.phase = "idle"
         self.deadline = None
         self.status = None
@@ -441,7 +441,7 @@ class Relay:
         if m.sender == BUS_NAME and m.member == "NameOwnerChanged":
             if len(m.body) == 3 and m.body[0] == GC and not m.body[2] and self.client:
                 log("org.freedesktop.GeoClue2 has no owner")
-                self.forget()
+                self.drop_client()
                 self.reset("unavailable", "no-geoclue")
             return
         if not self.client or m.path != self.client or m.sender != self.owner:

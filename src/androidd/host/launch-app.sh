@@ -96,8 +96,8 @@ selinux_mode() {
 ash_inline() {
   _timeout="${2:-30}"
   _mode=$(selinux_mode) || { echo "selinux_mode failed" >&2; return 1; }
-  dead_marker="${TMPDIR:-/tmp}/rhizo-ash-dead.${INIT}"
-  if [ "$_mode" != namespace ] && [ ! -e "$dead_marker" ]; then
+  no_nsenter_marker="${TMPDIR:-/tmp}/rhizo-ash-no-nsenter.${INIT}"
+  if [ "$_mode" != namespace ] && [ ! -e "$no_nsenter_marker" ]; then
     out=$(nsenter -a -t "$INIT" -- /system/bin/toybox runcon u:r:shell:s0 \
       /system/bin/sh -c "export PATH=/system/bin:/system/xbin:/vendor/bin; $*; echo RHIZO_ASH_DONE=\$?" 2>&1) || true
     case "$out" in
@@ -108,7 +108,7 @@ ash_inline() {
         return 0
         ;;
     esac
-    : > "$dead_marker" 2>/dev/null
+    : > "$no_nsenter_marker" 2>/dev/null
   fi
   out=$("$PROBE_CLIENT" "$PROBE_SOCK" "$_timeout" \
     "export PATH=/system/bin:/system/xbin:/vendor/bin; $*; echo RHIZO_ASH_DONE=\$?") || true
@@ -265,7 +265,7 @@ if [ -n "$fail_line" ]; then
   case "$reason" in
     not-on-top) exit 3 ;;
     launch-error) exit 4 ;;
-    process-died) exit 5 ;;
+    process-exited) exit 5 ;;
   esac
   exit 1
 fi

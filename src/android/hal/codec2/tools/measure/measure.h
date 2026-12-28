@@ -22,8 +22,8 @@ struct MeasureOptions {
   uint32_t warmup_ms = 100;
   uint32_t window_frames = 60;
   uint32_t window_ms = 300;
-  double settle = 0.03;
-  uint32_t settle_min_pixels = 1920 * 1080;
+  double stable_tolerance = 0.03;
+  uint32_t stable_min_pixels = 1920 * 1080;
   uint32_t small_window_ms = 150;
   uint32_t encode_warmup_frames = 10;
   uint32_t encode_window_frames = 30;
@@ -48,7 +48,7 @@ struct Measurement {
   double draw_ms = 0;
   uint32_t stream_kbps = 0;
   std::vector<double> loop_ms;
-  bool settled = true;
+  bool stable = true;
 };
 
 struct MeasureReport {

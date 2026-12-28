@@ -202,7 +202,7 @@ class IconPool:
             self.slot_by_key[key] = slot
         return os.path.join(self.directory, "icon-%d.png" % slot)
 
-    def forget(self, key):
+    def drop(self, key):
         """free the icon slot of a key"""
         slot = self.slot_by_key.pop(key, None)
         if slot is not None:
@@ -679,14 +679,14 @@ class LaunchWatch:
         except OSError:
             return []
         newest = {}
-        alive = {}
+        running = {}
         for line in lines:
             rec = parse_launch_record(line)
             if rec is None or not rec["init"]:
                 continue
-            if rec["init"] not in alive:
-                alive[rec["init"]] = init_running(rec["init"])
-            if alive[rec["init"]]:
+            if rec["init"] not in running:
+                running[rec["init"]] = init_running(rec["init"])
+            if running[rec["init"]]:
                 newest.pop(rec["display"], None)
                 newest[rec["display"]] = rec
         return list(newest.values())
@@ -735,7 +735,7 @@ class WlBridge:
         self.reader = LineReader(MAX_PAYLOAD * 2)
         self.out = OutQueue()
         self.ready = False
-        self.reaped = False
+        self.exit_collected = False
         self.pidfd = None
 
     def fileno(self):
@@ -802,7 +802,7 @@ class Deskd:
         self.wl = WlBridge(args.bridge, wlbridge_caps(self.policy))
         self.sel.register(self.wl.fileno(), selectors.EVENT_READ, self.on_wl)
         self.wl_write_armed = False
-        self.wl_dead = False
+        self.wl_closed = False
         self.wl_clipboard = True
         self.android_out = OutQueue()
 
@@ -843,15 +843,15 @@ class Deskd:
         log("desktop session written to %s WAYLAND_DISPLAY=%s" % (SESSION_ENV, env.get("WAYLAND_DISPLAY")))
         if self.relay_pending is not None:
             self.check_relay()
-        if self.wl_dead:
+        if self.wl_closed:
             self.restart_wlbridge()
 
     def restart_wlbridge(self):
         """start rhizo-wlbridge in the session.env desktop session"""
-        if not self.wl.reaped:
+        if not self.wl.exit_collected:
             self.wl.proc.kill()
             self.wl.proc.wait()
-            self.reap_wlbridge()
+            self.collect_wlbridge_exit()
         self.wl_gets.clear()
         self.pending_get = None
         self.pending_get_deadline = None
@@ -864,7 +864,7 @@ class Deskd:
         self.wl = wl
         self.wl_session_write = self.session_writes
         self.sel.register(self.wl.fileno(), selectors.EVENT_READ, self.on_wl)
-        self.wl_dead = False
+        self.wl_closed = False
         self.wl_clipboard = True
         log("rhizo-wlbridge started for WAYLAND_DISPLAY=%s" % os.environ.get("WAYLAND_DISPLAY"))
 
@@ -911,14 +911,14 @@ class Deskd:
         self.held_composer_line = None
 
     def wlbridge_reports_host(self):
-        """return whether wl.ready and wl_clipboard are set and wl_dead is clear"""
-        return self.wl.ready and self.wl_clipboard and not self.wl_dead
+        """return whether wl.ready and wl_clipboard are set and wl_closed is clear"""
+        return self.wl.ready and self.wl_clipboard and not self.wl_closed
 
     def on_control(self, _key, _mask=0):
         """handle the control.out lines from new_lines"""
         for line in self.control.new_lines():
             if line == "clip none" or line.startswith("clip id="):
-                if not self.wl.ready and self.wl_clipboard and not self.wl_dead:
+                if not self.wl.ready and self.wl_clipboard and not self.wl_closed:
                     self.held_composer_line = line
                     continue
                 if self.wlbridge_reports_host():
@@ -1236,11 +1236,11 @@ class Deskd:
                 log("activated composer display %s (pkg=%s) with a host token" % (cid, pkg))
 
     def on_notification_closed(self, nid):
-        """forget a closed notification and queue notif_close for the android app"""
+        """drop a closed notification and queue notif_close for the android app"""
         self.activation_tokens.pop(nid, None)
         key = self.notifs.pop_by_id(nid)
         if key is not None:
-            self.icons.forget(key)
+            self.icons.drop(key)
             self.notif_pkg.pop(key, None)
             self.to_android({"t": "notif_close", "key": key})
 
@@ -1303,9 +1303,9 @@ class Deskd:
                        "actions": ["default", "Open"], "hints": hints}, "Notify for %s" % pkg)
 
     def close_desktop_notification(self, key):
-        """forget a notification and queue CloseNotification"""
+        """drop a notification and queue CloseNotification"""
         nid = self.notifs.pop_by_key(key)
-        self.icons.forget(key)
+        self.icons.drop(key)
         self.notif_pkg.pop(key, None)
         if nid is not None:
             self.activation_tokens.pop(nid, None)
@@ -1471,7 +1471,7 @@ class Deskd:
 
     def arm_wl_write(self):
         """register or unregister wlbridge write events"""
-        if self.wl_dead:
+        if self.wl_closed:
             return
         want = self.wl.out.pending()
         if want and not self.wl_write_armed:
@@ -1507,7 +1507,7 @@ class Deskd:
             self.open_on_host(msg)
         elif kind == "notify":
             self.notify_desktop(msg)
-        elif kind == "notif_gone":
+        elif kind == "notif_removed":
             self.close_desktop_notification(msg["key"])
         elif kind == "drop_pad":
             self.press_on_pad(msg)
@@ -1561,7 +1561,7 @@ class Deskd:
         if sha256 == self.host_clip_sha256:
             return
         self.host_clip_sha256 = sha256
-        if self.wl_dead:
+        if self.wl_closed:
             log("clip android -> host on the composer leg with rhizo-wlbridge exited")
         elif not self.wl_clipboard:
             log("clip android -> host %s %d bytes on the composer leg" % (mime, len(raw)))
@@ -1640,7 +1640,7 @@ class Deskd:
             self.to_composer("inject touch up %s" % cid)
         log("inject touch up on composer displays %s" % ", ".join(cids))
 
-    def reap_openers(self):
+    def collect_openers(self):
         """collect finished xdg-open children"""
         still = []
         for child, uri in self.openers:
@@ -1726,11 +1726,11 @@ class Deskd:
             if self.wl_write_armed:
                 self.sel.unregister(self.wl.infileno())
                 self.wl_write_armed = False
-            self.wl_dead = True
+            self.wl_closed = True
             self.replay_held_composer_line()
             self.hand_clip_to_composer()
-            self.reap_wlbridge()
-            if not self.wl.reaped:
+            self.collect_wlbridge_exit()
+            if not self.wl.exit_collected:
                 self.watch_wlbridge_exit()
             if self.wl_session_write != self.session_writes:
                 self.restart_wlbridge()
@@ -1761,17 +1761,17 @@ class Deskd:
         self.sel.register(self.wl.pidfd, selectors.EVENT_READ, self.on_wl_exit)
 
     def on_wl_exit(self, _key, _mask=0):
-        """reap the exited wlbridge"""
-        self.reap_wlbridge()
+        """call collect_wlbridge_exit when wlbridge exits"""
+        self.collect_wlbridge_exit()
 
-    def reap_wlbridge(self):
-        """reap the exited rhizo-wlbridge process"""
-        if not self.wl_dead or self.wl.reaped:
+    def collect_wlbridge_exit(self):
+        """poll the exited rhizo-wlbridge process"""
+        if not self.wl_closed or self.wl.exit_collected:
             return
         rc = self.wl.proc.poll()
         if rc is None:
             return
-        self.wl.reaped = True
+        self.wl.exit_collected = True
         if self.wl.pidfd is not None:
             self.sel.unregister(self.wl.pidfd)
             os.close(self.wl.pidfd)
@@ -1781,7 +1781,7 @@ class Deskd:
                 pipe.close()
             except OSError:
                 pass
-        log("rhizo-wlbridge reaped rc=%d" % rc)
+        log("rhizo-wlbridge rc=%d" % rc)
 
     def handle_wl_line(self, line):
         """parse a line from rhizo-wlbridge"""
@@ -1881,7 +1881,7 @@ class Deskd:
                     self.on_android_dispatch,
                 )
             timeout = None
-            if self.openers or (self.wl_dead and not self.wl.reaped and self.wl.pidfd is None):
+            if self.openers or (self.wl_closed and not self.wl.exit_collected and self.wl.pidfd is None):
                 timeout = 1
             for due_pair in (self.pending_up, self.pad_press):
                 if due_pair is not None:
@@ -1893,8 +1893,8 @@ class Deskd:
                     timeout = due if timeout is None else min(timeout, due)
             for key, mask in self.sel.select(timeout):
                 key.data(key, mask)
-            self.reap_openers()
-            self.reap_wlbridge()
+            self.collect_openers()
+            self.collect_wlbridge_exit()
             self.lift_when_due()
             self.repress_when_due()
             self.expire_pending()

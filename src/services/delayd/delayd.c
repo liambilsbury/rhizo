@@ -60,14 +60,13 @@ static u64 boottime_ns(void)
 
 static int g_quiet;
 
-// print "[rhizo-delayd] " and fmt to stderr unless g_quiet is set
+// print fmt to stderr unless g_quiet is set
 static void logmsg(const char *fmt, ...)
 {
 	va_list ap;
 	if (g_quiet)
 		return;
 	va_start(ap, fmt);
-	fputs("[rhizo-delayd] ", stderr);
 	vfprintf(stderr, fmt, ap);
 	fputc('\n', stderr);
 	va_end(ap);
@@ -78,7 +77,7 @@ static void logmsg(const char *fmt, ...)
 static void *oom_check(void *q)
 {
 	if (!q) {
-		fputs("[rhizo-delayd] out of memory\n", stderr);
+		fputs("out of memory\n", stderr);
 		_exit(70);
 	}
 	return q;
@@ -785,7 +784,7 @@ static int nm_has(struct namemap *m, int key)
 }
 
 // clear the value of key in a name map
-static void nm_forget(struct namemap *m, int key)
+static void nm_unset(struct namemap *m, int key)
 {
 	struct namemap_ent *x = nm_find(m, key, 0);
 	if (x)
@@ -802,7 +801,7 @@ static void nm_clear(struct namemap *m)
 // connection to an Android peer
 struct conn {
 	int fd;
-	int dead;
+	int closing;
 	char pkt[PKT_MAX];
 	size_t pktlen;
 	u8 *q;
@@ -838,7 +837,7 @@ static void conn_flushpkt(struct conn *c)
 		return;
 	size_t need = c->qlen + 2 + c->pktlen;
 	if (need > CONN_QUEUE_MAX) {
-		c->dead = 1;
+		c->closing = 1;
 		c->pktlen = 0;
 		return;
 	}
@@ -885,7 +884,7 @@ static void conn_line(struct conn *c, const char *fmt, ...)
 static void conn_send(struct conn *c)
 {
 	conn_flushpkt(c);
-	while (c->fd >= 0 && c->qlen && !c->dead) {
+	while (c->fd >= 0 && c->qlen && !c->closing) {
 		u16 l;
 		memcpy(&l, c->q + c->qhead, 2);
 		ssize_t r = send(c->fd, c->q + c->qhead + 2, l, MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -893,7 +892,7 @@ static void conn_send(struct conn *c)
 			if (errno == EINTR)
 				continue;
 			if (errno != EAGAIN && errno != EWOULDBLOCK)
-				c->dead = 1;
+				c->closing = 1;
 			return;
 		}
 		c->qhead += 2 + (size_t)l;
@@ -920,7 +919,7 @@ struct aproc {
 struct sbx {
 	struct sbx *next;
 	u64 ino;
-	int alive, seen;
+	int running, seen;
 	int nthreads;
 	struct aproc *procs;
 	struct conn *conn;
@@ -1003,7 +1002,7 @@ static struct task *task_find(struct engine *e, int tid)
 static struct sbx *sbx_find(struct engine *e, u64 ino)
 {
 	for (struct sbx *s = e->sbs; s; s = s->next)
-		if (s->ino == ino && s->alive)
+		if (s->ino == ino && s->running)
 			return s;
 	return NULL;
 }
@@ -1216,7 +1215,7 @@ static void proc_exit(struct engine *e, struct aproc *p)
 			emit_c(e, p);
 		if (nm_has(&c->pm, p->apid)) {
 			conn_line(c, "x %d\n", p->apid);
-			nm_forget(&c->pm, p->apid);
+			nm_unset(&c->pm, p->apid);
 		}
 	}
 	struct aproc **pp = &p->sb->procs;
@@ -1321,7 +1320,7 @@ static int is_held(struct engine *e, const struct task *t, int occ_tid)
 }
 
 // apply the elapsed time to a task
-static void settle(struct engine *e, struct task *t, u64 now)
+static void account(struct engine *e, struct task *t, u64 now)
 {
 	if (now <= t->last_ts)
 		return;
@@ -1334,31 +1333,31 @@ static void settle(struct engine *e, struct task *t, u64 now)
 	t->last_ts = now;
 }
 
-// settle the tasks of rl and run at now
+// call account for the tasks of rl and run
 static void scan_active(struct engine *e, u64 now)
 {
 	for (int c = 0; c < e->ncpu; c++) {
 		for (struct task *t = e->rl[c]; t; t = t->lnext)
-			settle(e, t, now);
+			account(e, t, now);
 		if (e->run[c])
-			settle(e, e->run[c], now);
+			account(e, e->run[c], now);
 	}
 }
 
-// settle the run list of cpu when occ[cpu] changes to next
+// call account for the run list of cpu when occ[cpu] changes to next
 static void occ_change(struct engine *e, int cpu, int next, u64 ts)
 {
 	if (e->occ[cpu] != next)
 		for (struct task *t = e->rl[cpu]; t; t = t->lnext)
 			if (is_held(e, t, e->occ[cpu]) != is_held(e, t, next))
-				settle(e, t, ts);
+				account(e, t, ts);
 	e->occ[cpu] = next;
 }
 
 // remove a task from t->cpu
 static void leave_cpu(struct engine *e, struct task *t, u64 ts)
 {
-	settle(e, t, ts);
+	account(e, t, ts);
 	if (t->state == ST_RUNNABLE)
 		list_del(e, t);
 	else if (e->run[t->cpu] == t)
@@ -1442,7 +1441,7 @@ static void on_wake(struct engine *e, const struct ev *v)
 		t->last_ts = v->ts;
 		list_add(e, v->b, t);
 	} else if (t->state == ST_RUNNABLE && v->kind != K_WAKING && t->cpu != v->b) {
-		settle(e, t, v->ts);
+		account(e, t, v->ts);
 		move_runnable(e, t, v->b);
 	}
 }
@@ -1456,7 +1455,7 @@ static void on_migrate(struct engine *e, const struct ev *v)
 	struct task *t = task_find(e, v->a);
 	if (!t || !t->sb || t->state != ST_RUNNABLE || t->cpu == dest)
 		return;
-	settle(e, t, v->ts);
+	account(e, t, v->ts);
 	move_runnable(e, t, dest);
 }
 
@@ -1564,7 +1563,7 @@ static void eng_tick(struct engine *e, u64 now)
 		e->now = now;
 	scan_active(e, e->now);
 	for (struct sbx *s = e->sbs; s; s = s->next) {
-		if (!s->alive)
+		if (!s->running)
 			continue;
 		for (struct aproc *p = s->procs; p; p = p->next)
 			if (proc_dirty(p) && (!p->c_ever || e->now - p->last_c >= C_INTERVAL_NS))
@@ -1592,7 +1591,7 @@ static struct sbx *sbx_new(struct engine *e, u64 ino)
 {
 	struct sbx *s = xcalloc(1, sizeof *s);
 	s->ino = ino;
-	s->alive = 1;
+	s->running = 1;
 	s->seen = 1;
 	s->next = e->sbs;
 	e->sbs = s;
@@ -1653,8 +1652,8 @@ static void eng_rescan(struct engine *e)
 		}
 	}
 	for (struct sbx *s = e->sbs; s; s = s->next)
-		if (s->alive && !s->seen) {
-			s->alive = 0;
+		if (s->running && !s->seen) {
+			s->running = 0;
 			conn_free(s->conn);
 			s->conn = NULL;
 		}
@@ -1717,7 +1716,7 @@ static int status_build(const struct engine *e, const struct decode_stats *ds, i
 		(unsigned long long)e->unresolved, (unsigned long long)e->records, nconn, e->ncpu);
 	int first = 1;
 	for (const struct sbx *s = e->sbs; s && n < cap; s = s->next) {
-		if (!s->alive)
+		if (!s->running)
 			continue;
 		int np = 0;
 		for (const struct aproc *p = s->procs; p; p = p->next)
@@ -2297,7 +2296,7 @@ static void accept_new(struct engine *e, int lfd)
 	}
 }
 
-// call conn_send for each connection and free the dead connections
+// call conn_send for each connection and free the closed connections
 static int service_conns(struct engine *e)
 {
 	int n = 0;
@@ -2308,10 +2307,10 @@ static int service_conns(struct engine *e)
 		char sink[256];
 		ssize_t r = recv(c->fd, sink, sizeof sink, MSG_DONTWAIT);
 		if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
-			c->dead = 1;
+			c->closing = 1;
 		else
 			conn_send(c);
-		if (c->dead) {
+		if (c->closing) {
 			conn_free(c);
 			s->conn = NULL;
 			e->dropped_conns++;
@@ -2600,7 +2599,7 @@ static int run_dump(const struct cfg *cfg)
 }
 
 struct fp {
-	int tid, tgid, nspid, nstgid, alive, ns_fail;
+	int tid, tgid, nspid, nstgid, running, ns_fail;
 	u64 ino, ino_children;
 	char comm[40], pname[48], attr[48];
 };

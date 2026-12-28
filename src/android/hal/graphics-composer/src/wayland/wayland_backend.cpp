@@ -302,7 +302,7 @@ void DestroyCsdStripLocked(DisplayState* ds);
 void CreateSelectionSourceLocked(WaylandBackend::Impl* impl, const std::string& mime,
                                   std::shared_ptr<const std::vector<uint8_t>> payload);
 
-void CompleteParkedSelectionLocked(WaylandBackend::Impl* impl);
+void CompleteDeferredSelectionLocked(WaylandBackend::Impl* impl);
 
 // return the high 32 bits of a modifier
 uint32_t ModHi(uint64_t m) { return static_cast<uint32_t>(m >> 32); }
@@ -433,12 +433,12 @@ struct WaylandBackend::Impl {
 
   wl_data_source* clipSource = nullptr;
   void* clipSourceCtx = nullptr;
-  // SetSelection mime and payload parked while lastInputSerial is 0
-  struct ParkedSelection {
+  // SetSelection mime and payload deferred while lastInputSerial is 0
+  struct DeferredSelection {
     bool valid = false;
     std::string mime;
     std::shared_ptr<const std::vector<uint8_t>> payload;
-  } parkedSelection;
+  } deferredSelection;
 
   int64_t activeIoThreads = 0;
   std::condition_variable ioThreadsCv;
@@ -603,7 +603,7 @@ void WaylandBackend::Disconnect() {
     impl->clipSource = nullptr;
     impl->clipSourceCtx = nullptr;
   }
-  impl->parkedSelection = {};
+  impl->deferredSelection = {};
   if (impl->dataDevice) { wl_data_device_release(impl->dataDevice); impl->dataDevice = nullptr; }
   if (impl->dataDeviceManager) {
     wl_data_device_manager_destroy(impl->dataDeviceManager);
@@ -1271,7 +1271,7 @@ void RequestCompletionLocked(WaylandBackend::Impl* impl, DisplayState* ds, int64
 }
 
 // call RequestCompletionLocked and wl_surface_commit
-void KickLocked(WaylandBackend::Impl* impl, DisplayState* ds) {
+void RequestVsyncLocked(WaylandBackend::Impl* impl, DisplayState* ds) {
   RequestCompletionLocked(impl, ds, 0);
   wl_surface_commit(ds->surface);
 }
@@ -1349,7 +1349,7 @@ void OnPointerButton(void* data, wl_pointer*, uint32_t serial, uint32_t time, ui
     impl->lastPointerSerial = serial;
     impl->lastPointerHeld = true;
     impl->lastInputSerial = serial;
-    CompleteParkedSelectionLocked(impl);
+    CompleteDeferredSelectionLocked(impl);
   } else {
     impl->lastPointerHeld = false;
   }
@@ -1449,11 +1449,11 @@ void OnKeyboardKeymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uin
   impl->pendingKeymaps.emplace_back(text, strnlen(text, size));
   munmap(map, size);
 }
-// set the keyboard focus and complete a parked selection
+// set the keyboard focus and complete a deferred selection
 void OnKeyboardEnter(void* data, wl_keyboard*, uint32_t serial, wl_surface* surface, wl_array*) {
   auto* impl = static_cast<WaylandBackend::Impl*>(data);
   impl->lastInputSerial = serial;
-  CompleteParkedSelectionLocked(impl);
+  CompleteDeferredSelectionLocked(impl);
   auto it = impl->surfaceToDisplay.find(surface);
   impl->keyboardFocus = it == impl->surfaceToDisplay.end() ? -1 : it->second;
   klogf("keyboard focus -> display %lld",
@@ -1464,12 +1464,12 @@ void OnKeyboardLeave(void* data, wl_keyboard*, uint32_t, wl_surface*) {
   auto* impl = static_cast<WaylandBackend::Impl*>(data);
   impl->keyboardFocus = -1;
 }
-// queue a key event and complete a parked selection
+// queue a key event and complete a deferred selection
 void OnKeyboardKey(void* data, wl_keyboard*, uint32_t serial, uint32_t time, uint32_t key,
                     uint32_t state) {
   auto* impl = static_cast<WaylandBackend::Impl*>(data);
   impl->lastInputSerial = serial;
-  CompleteParkedSelectionLocked(impl);
+  CompleteDeferredSelectionLocked(impl);
   impl->QueueInput(impl->keyboardFocus, WaylandInputEvent::Kind::KeyboardKey, 0, 0, key,
                    state == WL_KEYBOARD_KEY_STATE_PRESSED ? 1 : 0, time);
 }
@@ -1926,12 +1926,12 @@ void CreateSelectionSourceLocked(WaylandBackend::Impl* impl, const std::string& 
         payload->size(), impl->lastInputSerial);
 }
 
-// set the parked clipboard selection
-void CompleteParkedSelectionLocked(WaylandBackend::Impl* impl) {
-  if (!impl->parkedSelection.valid) return;
-  const std::string mime = impl->parkedSelection.mime;
-  auto payload = impl->parkedSelection.payload;
-  impl->parkedSelection = {};
+// set the deferred clipboard selection
+void CompleteDeferredSelectionLocked(WaylandBackend::Impl* impl) {
+  if (!impl->deferredSelection.valid) return;
+  const std::string mime = impl->deferredSelection.mime;
+  auto payload = impl->deferredSelection.payload;
+  impl->deferredSelection = {};
   CreateSelectionSourceLocked(impl, mime, payload);
 }
 
@@ -2911,8 +2911,8 @@ bool WaylandBackend::SetSelection(const std::string& mimeType, std::vector<uint8
   }
   auto shared = std::make_shared<const std::vector<uint8_t>>(std::move(payload));
   if (impl->lastInputSerial == 0) {
-    impl->parkedSelection = {true, mimeType, shared};
-    klogf("parked selection mime=%s bytes=%zu lastInputSerial=0",
+    impl->deferredSelection = {true, mimeType, shared};
+    klogf("deferred selection mime=%s bytes=%zu lastInputSerial=0",
           mimeType.c_str(), shared->size());
     return true;
   }
@@ -2924,7 +2924,7 @@ bool WaylandBackend::SetSelection(const std::string& mimeType, std::vector<uint8
 void WaylandBackend::ClearSelection() {
   Impl* impl = impl_.get();
   std::lock_guard<std::mutex> lg(impl->mutex_);
-  impl->parkedSelection = {};
+  impl->deferredSelection = {};
   if (!impl->dataDevice) return;
   wl_data_device_set_selection(impl->dataDevice, nullptr, impl->lastInputSerial);
   wl_display_flush(impl->display);
@@ -3015,18 +3015,18 @@ void WaylandBackend::SetVsyncEnabled(bool enabled) {
   bool wasEnabled = impl->vsyncEnabled;
   impl->vsyncEnabled = enabled;
   if (enabled && !wasEnabled) {
-    for (auto& kv : impl->displays) KickLocked(impl, &kv.second);
+    for (auto& kv : impl->displays) RequestVsyncLocked(impl, &kv.second);
     if (impl->display) wl_display_flush(impl->display);
   }
 }
 
-// call KickLocked for the display
-void WaylandBackend::KickVsync(int64_t displayId) {
+// call RequestVsyncLocked for the display
+void WaylandBackend::RequestVsync(int64_t displayId) {
   Impl* impl = impl_.get();
   std::lock_guard<std::mutex> lg(impl->mutex_);
   if (!impl->vsyncEnabled) return;
   if (DisplayState* ds = impl->Find(displayId)) {
-    KickLocked(impl, ds);
+    RequestVsyncLocked(impl, ds);
     if (impl->display) wl_display_flush(impl->display);
   }
 }

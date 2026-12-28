@@ -157,14 +157,14 @@ fi
 
 SCRATCH_ROOT="$STATE/fetch-scratch"
 # remove app.* scratch directories older than 1440 minutes
-sweep_stale_scratch() {
+remove_old_scratch() {
   local d
   [[ -d "$SCRATCH_ROOT" ]] || return 0
   while IFS= read -r -d '' d; do
     rm -rf --one-file-system -- "$d" || log "failed to remove $d"
   done < <(find "$SCRATCH_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'app.*' -user "$(id -u)" -mmin +1440 -print0)
 }
-sweep_stale_scratch
+remove_old_scratch
 # shellcheck disable=SC2174
 mkdir -p -m 0700 "$SCRATCH_ROOT" || failstop mktemp-failed "failed to create $SCRATCH_ROOT"
 TMP=$(mktemp -d "$SCRATCH_ROOT/app.XXXXXX") || failstop mktemp-failed "mktemp -d in $SCRATCH_ROOT failed"
@@ -240,8 +240,8 @@ esac
 [[ -n "$FROM_FILE" ]] || rm -f "$FILE"
 store verify "$TMP/payload" >"$TMP/verify.log" 2>&1 || { replay "$TMP/verify.log"; failstop verify-failed "store verify $TMP/payload failed"; }
 
-[[ ! -e "$DEST_ROOT/$KEY" ]] || mv -T "$DEST_ROOT/$KEY" "$TMP/stale" \
-  || failstop rename-failed "failed to move $DEST_ROOT/$KEY to $TMP/stale"
+[[ ! -e "$DEST_ROOT/$KEY" ]] || mv -T "$DEST_ROOT/$KEY" "$TMP/old" \
+  || failstop rename-failed "failed to move $DEST_ROOT/$KEY to $TMP/old"
 mv -T "$TMP/payload" "$DEST_ROOT/$KEY" || failstop rename-failed "failed to move $TMP/payload to $DEST_ROOT/$KEY"
 sync -f "$DEST_ROOT/$KEY" 2>/dev/null
 make_current "$KEY"

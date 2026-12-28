@@ -50,14 +50,13 @@ static u64 boottime_ns(void)
 
 static int g_quiet;
 
-// print "[rhizo-headroomd] " and fmt to stderr unless g_quiet is set
+// print fmt to stderr unless g_quiet is set
 static void logmsg(const char *fmt, ...)
 {
 	va_list ap;
 	if (g_quiet)
 		return;
 	va_start(ap, fmt);
-	fputs("[rhizo-headroomd] ", stderr);
 	vfprintf(stderr, fmt, ap);
 	fputc('\n', stderr);
 	va_end(ap);

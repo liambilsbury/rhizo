@@ -201,7 +201,7 @@ RHIZO_RESIDENT_DISPATCH = os.environ.get("RHIZO_RESIDENT_DISPATCH") == "1"
 RHIZO_LOG_DIR = os.environ.get("RHIZO_LOG_DIR", "/var/log/rhizo")
 RHIZO_DERIVED_DIR = os.environ.get("RHIZO_DERIVED_DIR", "/var/lib/rhizo/derived")
 RHIZO_CACHE_DIR = os.environ.get("RHIZO_CACHE_DIR", "/var/cache/rhizo")
-PRIMER_LOG = f"{RHIZO_LOG_DIR}/rhizo-primer.log"
+HOST_ENFORCE_LOG = f"{RHIZO_LOG_DIR}/rhizo-host-enforce.log"
 AVC_LOG = f"{RHIZO_LOG_DIR}/rhizo-avc.log"
 
 SUPERVISOR_STATE = "/root/.rhizo_supervisor_state"
@@ -723,7 +723,7 @@ def gsi_derived_mismatch():
                 f"not from {GSI} ({GSI_FINGERPRINT!r})")
     return None
 
-HOST_PRIMER_PATH = "/run/rhizo-host-primer.py"
+HOST_ENFORCE_PATH = "/run/rhizo-host-enforce.py"
 
 VBMETA_LOOP_DEV = None
 
@@ -734,13 +734,13 @@ def set_vbmeta_loop_dev(dev):
     VBMETA_LOOP_DEV = dev
 
 
-WRITE_PRIMER_SCRIPT = None
+WRITE_HOST_ENFORCE = None
 
 
-def set_write_primer_script(fn):
-    """set the function that writes the host primer script"""
-    global WRITE_PRIMER_SCRIPT
-    WRITE_PRIMER_SCRIPT = fn
+def set_write_host_enforce(fn):
+    """set the function that writes the host enforce script"""
+    global WRITE_HOST_ENFORCE
+    WRITE_HOST_ENFORCE = fn
 
 
 RELABELLER_DONE_FD = -1

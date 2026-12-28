@@ -105,8 +105,8 @@ while :; do
 
   result=$(sf_dump | sf_layerstack "$CID")
   if [ -z "$result" ]; then
-    verdict=gone
-    final=gone
+    verdict=missing
+    final=missing
     break
   fi
   physid=${result%% *}
@@ -148,7 +148,7 @@ while :; do
   sleep "$GUARD_POLL_S"
 done
 
-if [ "$verdict" != gone ]; then
+if [ "$verdict" != missing ]; then
   if [ "$final_is_mismatch" -eq 1 ]; then
     verdict=unrepaired
   elif [ "$repairs" -gt 0 ]; then

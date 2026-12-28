@@ -200,7 +200,7 @@ def uid_arg(text):
     return int(text)
 
 
-def pidfd_alive(pidfd):
+def pidfd_running(pidfd):
     """return whether pidfd_send_signal(pidfd, 0) returns or raises an OSError other than ProcessLookupError"""
     try:
         signal.pidfd_send_signal(pidfd, 0)
@@ -227,14 +227,14 @@ def peer_allowed(sock, uid, cgroup_root):
         if e.errno not in (errno.ENOPROTOOPT, errno.EINVAL):
             return False, "uid %d pid %d, getsockopt SO_PEERPIDFD failed (%s)" % (peer_uid, pid, e.strerror)
     cgroup = read_cgroup(pid)
-    alive = True
+    running = True
     if pidfd is not None:
         try:
-            alive = pidfd_alive(pidfd)
+            running = pidfd_running(pidfd)
         finally:
             os.close(pidfd)
-    if cgroup is None or not alive:
-        return False, "uid %d pid %d, %s" % (peer_uid, pid, "failed to read /proc/<pid>/cgroup" if alive
+    if cgroup is None or not running:
+        return False, "uid %d pid %d, %s" % (peer_uid, pid, "failed to read /proc/<pid>/cgroup" if running
                                              else "pidfd_send_signal failed with ESRCH")
     root = os.fsencode(cgroup_root) if isinstance(cgroup_root, str) else cgroup_root
     if not cgroup_allowed(cgroup, root):

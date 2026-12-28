@@ -53,7 +53,7 @@ def fill_chains(run, binary, ifaces):
         run(binary, "-t", "nat", "-A", NAT_CHAIN, "-o", name, "-j", "MASQUERADE", check=False)
 
 
-def stale_nat_rule(rule, host_if, source):
+def old_nat_rule(rule, host_if, source):
     """return whether rule is an old FORWARD or POSTROUTING rule for host_if and source"""
     if len(rule) < 2 or rule[0] != "-A":
         return False

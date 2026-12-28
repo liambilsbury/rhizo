@@ -32,7 +32,7 @@ std::atomic<int> g_open_count{0};
 Display::~Display() {
   std::lock_guard<std::recursive_mutex> lifecycle(LifecycleMutex());
   bool opened = major_ != 0;
-  if (va_) ForgetComponents(va_);
+  if (va_) ClearComponents(va_);
   if (va_) vaTerminate(va_);
   if (fd_ >= 0) close(fd_);
   if (opened) {

@@ -80,7 +80,7 @@ def wait_for_enforce(deadline_s=60):
     return ""
 
 
-def release_when_ready(fd, supervisor_alive, log=lambda _m: None, deadline_s=60):
+def release_when_ready(fd, supervisor_running, log=lambda _m: None, deadline_s=60):
     """release the host lock"""
     outcome = wait_for_enforce(deadline_s)
     if outcome and outcome != "enforced":
@@ -91,11 +91,11 @@ def release_when_ready(fd, supervisor_alive, log=lambda _m: None, deadline_s=60)
     if not ok_enforce:
         log(f"no enforce=1 after {deadline_s}s")
     deadline = time.time() + deadline_s
-    ok_sup = supervisor_alive()
+    ok_sup = supervisor_running()
     while not ok_sup and time.time() < deadline:
         time.sleep(0.25)
-        ok_sup = supervisor_alive()
+        ok_sup = supervisor_running()
     if not ok_sup:
-        log(f"supervisor_alive() returned False after {deadline_s}s")
+        log(f"supervisor_running() returned False after {deadline_s}s")
     os.close(fd)
     log(f"host lock released enforce_seen={ok_enforce} supervisor_seen={ok_sup}")

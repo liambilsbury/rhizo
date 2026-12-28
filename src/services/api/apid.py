@@ -460,11 +460,11 @@ def capture_screenshot(inst_id, capture_dir=None, cgroup_root_file=None, composi
     width, height = png_dimensions(out)
     result = {"path": out, "bytes": os.path.getsize(out), "region": rect,
               "width": width, "height": height}
-    sweep_captures(inst_id, capture_dir)
+    remove_old_captures(inst_id, capture_dir)
     return result
 
 
-def sweep_captures(inst_id, capture_dir, keep=CAPTURE_KEEP):
+def remove_old_captures(inst_id, capture_dir, keep=CAPTURE_KEEP):
     """delete the captures of inst_id older than the newest keep"""
     def taken_at(path):
         """return the capture time encoded in a screenshot file name"""

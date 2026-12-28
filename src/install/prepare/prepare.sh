@@ -145,7 +145,7 @@ require_render_node() {
   env_file=$(unit_env_file)
   if ! node=$(bash "$PAYLOAD/detect-gpu-driver.sh" --node --env-file "$env_file" 2>/dev/null); then
     reason=$(bash "$PAYLOAD/detect-gpu-driver.sh" --node --env-file "$env_file" 2>&1 >/dev/null | tail -1)
-    refuse "no-render-node" "${reason#*detect-gpu-driver: }," "${tail_reason[@]}"
+    refuse "no-render-node" "${reason#*] }," "${tail_reason[@]}"
   fi
   node=${node%% *}
   [[ -c "$node" ]] || refuse "no-render-node" "no $node," "${tail_reason[@]}"
@@ -153,7 +153,7 @@ require_render_node() {
 
 PROC_ROOT="${RHIZO_PROC_ROOT:-/proc}"
 # print the pid of the instance's init
-sandbox_init_alive() {
+running_sandbox_init() {
   local pid cmdline d cg root
   if [[ -e "$INIT_PID_FILE" ]]; then
     pid=$(cat "$INIT_PID_FILE" 2>/dev/null)
@@ -275,10 +275,10 @@ keep_or_release_setup_boot() {
   local socket_state=""
   if (( KEEP_RUNNING )); then
     socket_state=$(setup_boot_socket_state "$1" "$2")
-    log "setup_boot_socket=$socket_state ($(dmesg 2>/dev/null | awk '/RHIZO_MARKER launch_start sandbox=0/{l=""} /wayland socket (bind-mounted|NOT FOUND|bind mount FAILED)/{l=$0} END{print l}'))"
+    log "setup_boot_socket=$socket_state ($(dmesg 2>/dev/null | awk '/RHIZO_MARKER launch_start sandbox=0/{l=""} /wayland socket (bind-mounted|not found|bind mount failed)/{l=$0} END{print l}'))"
   fi
   if (( KEEP_RUNNING )) && [[ "$socket_state" == bound ]]; then
-    log "leaving $ANDROIDD_UNIT running with a bound compositor socket"
+    log "$ANDROIDD_UNIT is still running with a bound compositor socket"
     systemctl start --no-block "$ANDROIDD_UNIT" \
       || log "  systemctl start --no-block $ANDROIDD_UNIT failed with exit status $?"
     sync; sync
@@ -299,12 +299,12 @@ keep_or_release_setup_boot() {
     fi
     sync; sync
     if (( KEEP_RUNNING )); then
-      local parked
-      parked=$(dmesg 2>/dev/null | sed -E 's/^\[[[:space:]]*([0-9.]+)\][[:space:]]*/\1 /' \
-        | awk -v t="$stop_at" '$1+0 > t+0 && /androidd-stop: supervisor (parked, stack is stopped|never parked within)/ {l=$0} END{print l}')
-      case "$parked" in
-        *"supervisor parked, stack is stopped"*) log "resident supervisor parked" ;;
-        *) failstop "setup-boot-release-unparked" "no androidd-stop supervisor parked line after uptime $stop_at (${parked:-no androidd-stop line})" ;;
+      local idle
+      idle=$(dmesg 2>/dev/null | sed -E 's/^\[[[:space:]]*([0-9.]+)\][[:space:]]*/\1 /' \
+        | awk -v t="$stop_at" '$1+0 > t+0 && /androidd-stop: supervisor (idle, stack is stopped|is not idle after)/ {l=$0} END{print l}')
+      case "$idle" in
+        *"supervisor idle, stack is stopped"*) log "resident supervisor idle" ;;
+        *) failstop "setup-boot-release-not-idle" "no androidd-stop supervisor idle line after uptime $stop_at (${idle:-no androidd-stop line})" ;;
       esac
     fi
   fi
@@ -458,8 +458,8 @@ if [[ "$MODE" == data-only ]]; then
   active=$(systemctl is-active "$ANDROIDD_UNIT" 2>/dev/null)
   [[ "$active" != active ]] || refuse "androidd-active" \
     "$ANDROIDD_UNIT is active"
-  sb_init=$(sandbox_init_alive)
-  [[ -z "$sb_init" ]] || refuse "sandbox-alive" \
+  sb_init=$(running_sandbox_init)
+  [[ -z "$sb_init" ]] || refuse "sandbox-running" \
     "instance $SANDBOX_ID's Android init (pid $sb_init) is still running"
 
   if findmnt -rno TARGET,SOURCE 2>/dev/null | grep -q "$DATA_IMG"; then
@@ -604,8 +604,8 @@ else
   systemctl show -p ActiveEnterTimestamp -p ExecMainStartTimestamp "$ANDROIDD_UNIT" 2>/dev/null | sed 's/^/  /'
   refuse "androidd-active" "$ANDROIDD_UNIT is active"
 fi
-sb_init=$(sandbox_init_alive)
-[[ -z "$sb_init" || "$RESUME" == 1 ]] || refuse "sandbox-alive" "instance $SANDBOX_ID's Android init (pid $sb_init) is still running"
+sb_init=$(running_sandbox_init)
+[[ -z "$sb_init" || "$RESUME" == 1 ]] || refuse "sandbox-running" "instance $SANDBOX_ID's Android init (pid $sb_init) is still running"
 if (( ! SKIP_SETUP_BOOT )); then
   unit_launcher=$(systemctl cat "$ANDROIDD_UNIT" 2>/dev/null | sed -n 's/^ExecStart=.*python3 \([^ ]*launcher3\.py\).*/\1/p' | tail -1)
   if [[ -z "$unit_launcher" ]]; then
@@ -833,9 +833,9 @@ point_at_release() {
     || failstop "env-write" "failed to write $RUNTIME_ENV for $RELEASE"
   log "wrote RHIZO_GSI=$GSI RHIZO_RELEASE=$RELEASE to $RUNTIME_ENV"
   [[ -f "$UPDATE_STATE" && -f "$GSI_UPDATE" ]] || return 0
-  out=$(bash "$GSI_UPDATE" adopt --release "$RELEASE" 2>&1)
+  out=$(bash "$GSI_UPDATE" set-current --release "$RELEASE" 2>&1)
   [[ "$(tail -1 <<<"$out")" == "RHIZO_GSI_UPDATE current=$RELEASE "* ]] \
-    || failstop "gsi-adopt" "gsi-update.sh adopt --release $RELEASE failed ($(tail -2 <<<"$out" | tr '\n' ' '))"
+    || failstop "gsi-set-current" "gsi-update.sh set-current --release $RELEASE failed ($(tail -2 <<<"$out" | tr '\n' ' '))"
 }
 (( RESUME )) || point_at_release
 

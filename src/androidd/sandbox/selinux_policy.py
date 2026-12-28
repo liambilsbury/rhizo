@@ -134,7 +134,7 @@ NAMESPACE_HELPER_DOMAINS = RELABEL_WALKED_DIR_RULES + """; the helper types are 
 (allowx rhizo_ns_stage exec_type (ioctl file (0x9409)))
 (allowx rhizo_ns_stage vendor_file_type (ioctl file (0x9409)))
 
-; rhizo_ns_relabel rules for the relabeller, the host primer, the stagers and the vendor prelabel
+; rhizo_ns_relabel rules for the relabeller, the host enforce script, the stagers and the vendor prelabel
 (allow rhizo_ns_relabel self (capability (chown fowner sys_admin sys_chroot)))
 (dontaudit rhizo_ns_relabel self (capability (dac_read_search)))
 (dontaudit rhizo_ns_relabel kernel (security (setenforce)))
@@ -231,12 +231,12 @@ NAMESPACE_HELPER_DOMAINS = RELABEL_WALKED_DIR_RULES + """; the helper types are 
 (allow rhizo_ns_relabel system_lib_file (lnk_file (read)))
 (allow rhizo_ns_relabel system_linker_exec (lnk_file (read)))
 (allow rhizo_ns_relabel self (unix_stream_socket (create connect)))
-; execmem for ctypes closures in the host primer
+; execmem for ctypes closures in the host enforce script
 (allow rhizo_ns_relabel self (process (execmem)))
 ; stdio writes to /dev/null
 (allow rhizo_ns_relabel null_device (chr_file (write)))
 (allow rhizo_ns_relabel tmpfs (chr_file (write)))
-; the host primer and symlinks on tmpfs
+; the host enforce script and symlinks on tmpfs
 (allow rhizo_ns_relabel tmpfs (file (open read ioctl write map execute)))
 (allowx rhizo_ns_relabel tmpfs (ioctl file (0x5401 0x5451 0x542a)))
 (allow rhizo_ns_relabel tmpfs (lnk_file (read)))
@@ -341,7 +341,7 @@ def declares_perm(cils, common_name, perm):
 
 
 def derive(cils):
-    """return the device carveout and cap2 filter"""
+    """return the dev_carveout types and the cap2 filter"""
     dev_carveout = " ".join(t for t in DEV_TYPES if declares_type(cils, t))
     declared = {p for p in CAP2_ALL if declares_perm(cils, "cap2", p)}
 

@@ -471,12 +471,12 @@ void CameradClient::close(uint32_t streamId) {
 
 // stop all of the open streams with an error
 void CameradClient::dropStreams(int32_t error) {
-  std::map<uint32_t, std::shared_ptr<FrameMailbox>> gone;
+  std::map<uint32_t, std::shared_ptr<FrameMailbox>> removed;
   {
     std::lock_guard<std::mutex> lk(stateMu_);
-    gone.swap(streams_);
+    removed.swap(streams_);
   }
-  for (auto& [id, mb] : gone) mb->markStopped(error);
+  for (auto& [id, mb] : removed) mb->markStopped(error);
 }
 
 std::shared_ptr<FrameMailbox> CameradClient::mailbox(uint32_t streamId) {

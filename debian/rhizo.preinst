@@ -75,10 +75,10 @@ case "$1" in
          && [ "$meta_release" != "$good_release" ] && [ "$meta_release" != "$env_release" ]; then
         current_release=${good_release:-$env_release}
         if [ -n "$current_release" ]; then
-          echo "[$PROG] REFUSED /var/lib/rhizo/data.img release=$meta_release current_release=$current_release shipped_release=$SHIPPED_RELEASE" >&2
+          echo "[$PROG] refused /var/lib/rhizo/data.img release=$meta_release current_release=$current_release shipped_release=$SHIPPED_RELEASE" >&2
           echo "[$PROG] rhizo gsi update --release $meta_release writes good_release=$meta_release to $UPDATE_STATE" >&2
         else
-          echo "[$PROG] REFUSED /var/lib/rhizo/data.img release=$meta_release good_release= RHIZO_RELEASE= shipped_release=$SHIPPED_RELEASE" >&2
+          echo "[$PROG] refused /var/lib/rhizo/data.img release=$meta_release good_release= RHIZO_RELEASE= shipped_release=$SHIPPED_RELEASE" >&2
         fi
         exit 1
       fi

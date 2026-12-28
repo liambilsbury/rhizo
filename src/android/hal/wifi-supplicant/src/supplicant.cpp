@@ -48,7 +48,7 @@ class RhizoSupplicant : public BnSupplicant {
     iface->OnCallbacksDied([this, weak] {
       auto i = weak.lock();
       if (!i) return;
-      klogf("all callback processes for %s died", i->name().c_str());
+      klogf("all callback processes for %s exited", i->name().c_str());
       RemoveSta(i->name(), i.get());
     });
     Engine::Get().Add(iface);

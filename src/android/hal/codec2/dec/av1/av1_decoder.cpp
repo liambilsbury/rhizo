@@ -338,11 +338,11 @@ class Av1Decoder final : public DecoderCore {
     tiles_.resize(av1::kMaxFrameTiles);
     slices_.reset(new VASliceParameterBufferAV1[av1::kMaxFrameTiles]);
   }
-  ~Av1Decoder() override { Forget(); }
+  ~Av1Decoder() override { DropRefs(); }
 
   Status Decode(const uint8_t* data, size_t size, uint64_t tag, bool codec_config) override;
   Status Drain() override { return Status::kOk; }
-  void Reset() override { Forget(); }
+  void Reset() override { DropRefs(); }
 
  private:
   Status OnSequenceHeader(const Obu& obu);
@@ -354,7 +354,7 @@ class Av1Decoder final : public DecoderCore {
   bool FitsSurfaces(const StreamInfo& info);
   bool GrainApplies();
   Status RunVa(const VADecPictureParameterBufferAV1& pp, const uint8_t* data, size_t size, VASurfaceID target);
-  void Forget();
+  void DropRefs();
   ColorInfo Color() const;
   static void Note(Status* st, Status s) {
     if (*st == Status::kOk && s != Status::kOk) *st = s;
@@ -390,7 +390,7 @@ class Av1Decoder final : public DecoderCore {
 };
 
 // drop the reference pictures and slots
-void Av1Decoder::Forget() {
+void Av1Decoder::DropRefs() {
   shown_.reset();
   in_frame_ = false;
   for (int i = 0; i < kNumRefFrames; i++) {
@@ -486,7 +486,7 @@ Status Av1Decoder::OnSequenceHeader(const Obu& obu) {
   ParseError e = av1::ParseSequenceHeader(obu.payload, obu.payload_size, obu.header_bytes * 8, trace_, &s);
   if (e == ParseError::kBad) return Status::kBadStream;
   if (have_seq_ && seq_supported_ == (e == ParseError::kNone) && SameSequence(s, seq_)) return Status::kOk;
-  Forget();
+  DropRefs();
   seq_ = s;
   have_seq_ = true;
   seq_supported_ = e == ParseError::kNone;

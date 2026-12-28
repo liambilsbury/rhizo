@@ -24,7 +24,7 @@ class CallbackList {
   CallbackList(const CallbackList&) = delete;
   CallbackList& operator=(const CallbackList&) = delete;
 
-  // set the function called when a callback's process dies
+  // set the function called when a callback's process exits
   void OnDeath(std::function<void(size_t)> fn) {
     std::lock_guard<std::mutex> lg(inner_->mu);
     inner_->on_death = std::move(fn);
@@ -90,20 +90,20 @@ class CallbackList {
     std::function<void(size_t)> on_death;
   };
 
-  // remove the dead callback and call on_death with the count left
+  // remove the callback and call on_death with the count left
   static void OnDied(void* cookie) {
     auto* c = static_cast<Cookie*>(cookie);
     auto inner = c->inner.lock();
     if (!inner) return;
     std::function<void(size_t)> fn;
     size_t left;
-    std::shared_ptr<T> dead;
+    std::shared_ptr<T> removed;
     {
       std::lock_guard<std::mutex> lg(inner->mu);
       auto it = std::find_if(inner->list.begin(), inner->list.end(),
                              [&](const Entry& e) { return e.cookie == c; });
       if (it == inner->list.end()) return;
-      dead = it->cb;
+      removed = it->cb;
       inner->list.erase(it);
       left = inner->list.size();
       fn = inner->on_death;

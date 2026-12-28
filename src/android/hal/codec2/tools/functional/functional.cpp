@@ -164,11 +164,11 @@ FunctionalReport ApplyFunctionalChecks(std::vector<ComponentCaps>* components, s
   std::vector<ComponentCaps> kept;
   auto run = [&](const FunctionalClip* clip) -> std::string {
     if (!clip) return "no embedded clip";
-    if (report.wedged) return "not checked after an earlier clip timed out";
+    if (report.timed_out) return "not checked after an earlier clip timed out";
     double c0 = NowMs();
     bool timed_out = false;
     std::string v = CheckClip(*clip, device, options.clip_timeout_ms, &timed_out);
-    if (timed_out) report.wedged = true;
+    if (timed_out) report.timed_out = true;
     char line[512];
     snprintf(line, sizeof(line), "%s %s (%.0f ms)", clip->name, v.c_str(), NowMs() - c0);
     report.log.push_back(line);

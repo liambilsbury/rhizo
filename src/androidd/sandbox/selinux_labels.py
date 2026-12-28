@@ -4,11 +4,11 @@ import re
 import subprocess
 import sys
 
-from sandbox.core import (DEVICE_STATE_LABEL, DEVICE_STATE_MOUNT, HOST_PRIMER_PATH, INIT_PID_FILE,
+from sandbox.core import (DEVICE_STATE_LABEL, DEVICE_STATE_MOUNT, HOST_ENFORCE_PATH, INIT_PID_FILE,
     RHIZO_ENFORCING, RUN_ROOT, SANDBOX_ID, host_selinux_mode, kmsg)
 
 
-# --- relabel scope guard, identical in sandbox/selinux_labels.py and the host primer
+# --- relabel scope guard, identical in sandbox/selinux_labels.py and the host enforce script
 import re as _guard_re
 
 
@@ -429,11 +429,11 @@ def relabel_flat_trees_now():
     if ":" not in cur:
         kmsg(f"skipped the restart relabel, no policy loaded (context {cur!r})")
         return
-    if not os.path.exists(HOST_PRIMER_PATH):
-        kmsg(f"skipped the restart relabel, {HOST_PRIMER_PATH} is missing")
+    if not os.path.exists(HOST_ENFORCE_PATH):
+        kmsg(f"skipped the restart relabel, {HOST_ENFORCE_PATH} is missing")
         return
     try:
-        r = subprocess.run([sys.executable, HOST_PRIMER_PATH, "--relabel-flat",
+        r = subprocess.run([sys.executable, HOST_ENFORCE_PATH, "--relabel-flat",
                             "--sandbox-id", str(SANDBOX_ID),
                             "--run-root", RUN_ROOT, "--init-pid-file", INIT_PID_FILE],
                            capture_output=True, text=True, timeout=120)

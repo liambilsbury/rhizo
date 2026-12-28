@@ -117,16 +117,16 @@ int main(int argc, char** argv) {
     }
   }
   std::vector<DroppedComponent> dropped;
-  bool wedged = false;
+  bool timed_out = false;
   if (functional) {
     FunctionalReport report = ApplyFunctionalChecks(&components, &dropped, device, options);
     for (const std::string& line : report.log) Logf("functional %s", line.c_str());
     Logf("functional checks took %u ms%s", report.total_ms,
-         report.wedged ? ", a clip timed out" : "");
-    wedged = report.wedged;
+         report.timed_out ? ", a clip timed out" : "");
+    timed_out = report.timed_out;
   }
   std::string measurements;
-  if (measure && !wedged) {
+  if (measure && !timed_out) {
     MeasureReport report = MeasureComponents(components, device, measure_options);
     for (const std::string& line : report.log) Logf("measure %s", line.c_str());
     for (const std::string& line : report.skipped) Logf("measure skipped %s", line.c_str());
@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
   std::string json =
       ComponentsJson(display->vendor(), display->major(), display->minor(), components, dropped, measurements);
   bool printed = printf("%s\n", json.c_str()) >= 0 && fflush(stdout) == 0;
-  if (wedged) _exit(printed ? 0 : 1);
+  if (timed_out) _exit(printed ? 0 : 1);
   display.reset();
   return printed ? 0 : 1;
 }

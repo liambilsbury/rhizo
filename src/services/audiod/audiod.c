@@ -102,7 +102,7 @@ static void write_status(void)
     }
     FILE *f = fopen(g_status_path, "w");
     if (f == NULL) {
-        fprintf(stderr, "[audiod] failed to write %s (%s)\n", g_status_path, strerror(errno));
+        fprintf(stderr, "failed to write %s (%s)\n", g_status_path, strerror(errno));
         return;
     }
     fprintf(f, "streams=%d\ncaptures=%d\n", g_stream_count, g_capture_count);
@@ -212,7 +212,7 @@ static void on_stream_state_changed(void *userdata, enum pw_stream_state old,
                                      enum pw_stream_state state, const char *error)
 {
     struct client *c = userdata;
-    fprintf(stderr, "[audiod] %s stream state %s -> %s%s%s\n", c->label,
+    fprintf(stderr, "%s stream state %s -> %s%s%s\n", c->label,
             pw_stream_state_as_string(old), pw_stream_state_as_string(state),
             error ? " error=" : "", error ? error : "");
 }
@@ -285,7 +285,7 @@ static int start_capture(struct client *c)
 
     c->stream = pw_stream_new(g_core, "rhizo.mic", props);
     if (c->stream == NULL) {
-        fprintf(stderr, "[audiod] pw_stream_new failed for the microphone\n");
+        fprintf(stderr, "pw_stream_new failed for the microphone\n");
         return -1;
     }
     pw_stream_add_listener(c->stream, &c->listener, &capture_events, c);
@@ -309,11 +309,11 @@ static int start_capture(struct client *c)
                                     PW_STREAM_FLAG_RT_PROCESS,
                                 params, 1);
     if (res < 0) {
-        fprintf(stderr, "[audiod] pw_stream_connect failed for the microphone (%s) rate=%d channels=%d\n",
+        fprintf(stderr, "pw_stream_connect failed for the microphone (%s) rate=%d channels=%d\n",
                 spa_strerror(res), c->rate, c->channels);
         return -1;
     }
-    fprintf(stderr, "[audiod] connected capture node 'rhizo.mic' rate=%d channels=%d\n", c->rate,
+    fprintf(stderr, "connected capture node 'rhizo.mic' rate=%d channels=%d\n", c->rate,
             c->channels);
     g_capture_count++;
     write_status();
@@ -352,7 +352,7 @@ static void lookup_app_name(const char *label, char *out, size_t out_len)
     out[out_len - 1] = '\0';
     FILE *f = fopen(g_map_path, "r");
     if (f == NULL) {
-        fprintf(stderr, "[audiod] failed to open the map for %s (%s)\n", label,
+        fprintf(stderr, "failed to open the map for %s (%s)\n", label,
                 errno == ENOENT ? "ENOENT" : strerror(errno));
         return;
     }
@@ -366,7 +366,7 @@ static void lookup_app_name(const char *label, char *out, size_t out_len)
         }
     }
     fclose(f);
-    fprintf(stderr, "[audiod] map has no line for %s\n", label);
+    fprintf(stderr, "map has no line for %s\n", label);
 }
 
 // create and connect the PipeWire stream of a client
@@ -392,7 +392,7 @@ static int start_stream(struct client *c)
 
     c->stream = pw_stream_new(g_core, node_name, props);
     if (c->stream == NULL) {
-        fprintf(stderr, "[audiod] pw_stream_new failed for %s\n", c->label);
+        fprintf(stderr, "pw_stream_new failed for %s\n", c->label);
         return -1;
     }
     pw_stream_add_listener(c->stream, &c->listener, &stream_events, c);
@@ -417,12 +417,12 @@ static int start_stream(struct client *c)
                                 params, 1);
     if (res < 0) {
         fprintf(stderr,
-                "[audiod] pw_stream_connect failed for %s (%s) "
+                "pw_stream_connect failed for %s (%s) "
                 "rate=%d channels=%d target='%s' node='%s'\n",
                 c->label, spa_strerror(res), c->rate, c->channels, target, node_name);
         return -1;
     }
-    fprintf(stderr, "[audiod] connected node '%s' app='%s' target='%s' rate=%d channels=%d\n", node_name,
+    fprintf(stderr, "connected node '%s' app='%s' target='%s' rate=%d channels=%d\n", node_name,
             c->app, target, c->rate, c->channels);
     g_stream_count++;
     write_status();
@@ -449,7 +449,7 @@ static void drop_client(struct client *c)
     if (c->fd < 0) {
         return;
     }
-    fprintf(stderr, "[audiod] %s closed bytes_in=%llu bytes_out=%llu underruns=%llu overruns=%llu\n",
+    fprintf(stderr, "%s closed bytes_in=%llu bytes_out=%llu underruns=%llu overruns=%llu\n",
             c->label, c->bytes_in, c->bytes_out, c->underruns, c->overruns);
     if (c->stream != NULL) {
         pw_thread_loop_lock(g_loop);
@@ -552,7 +552,7 @@ static int make_listen_socket(const char *path)
     addr.sun_family = AF_UNIX;
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
     if (socket_path_is_live(path)) {
-        fprintf(stderr, "[audiod] socket %s is still listening\n", path);
+        fprintf(stderr, "socket %s is still listening\n", path);
         close(fd);
         return -1;
     }
@@ -637,7 +637,7 @@ int main(int argc, char *argv[])
     }
 
     if (!g_playback_socket && g_mic_socket_path == NULL) {
-        fprintf(stderr, "[audiod] --no-socket without --mic-socket\n");
+        fprintf(stderr, "--no-socket without --mic-socket\n");
         return 2;
     }
     derive_status_path(g_playback_socket ? g_socket_path : g_mic_socket_path, g_status_path,
@@ -662,23 +662,23 @@ int main(int argc, char *argv[])
     pw_init(&argc, &argv);
     g_loop = pw_thread_loop_new("rhizo-audiod", NULL);
     if (g_loop == NULL) {
-        fprintf(stderr, "[audiod] pw_thread_loop_new failed\n");
+        fprintf(stderr, "pw_thread_loop_new failed\n");
         return 1;
     }
     g_context = pw_context_new(pw_thread_loop_get_loop(g_loop), NULL, 0);
     if (g_context == NULL) {
-        fprintf(stderr, "[audiod] pw_context_new failed\n");
+        fprintf(stderr, "pw_context_new failed\n");
         return 1;
     }
     if (pw_thread_loop_start(g_loop) != 0) {
-        fprintf(stderr, "[audiod] pw_thread_loop_start failed\n");
+        fprintf(stderr, "pw_thread_loop_start failed\n");
         return 1;
     }
     pw_thread_loop_lock(g_loop);
     g_core = pw_context_connect(g_context, NULL, 0);
     pw_thread_loop_unlock(g_loop);
     if (g_core == NULL) {
-        fprintf(stderr, "[audiod] pw_context_connect failed\n");
+        fprintf(stderr, "pw_context_connect failed\n");
         return 1;
     }
 
@@ -689,7 +689,7 @@ int main(int argc, char *argv[])
     if (g_mic_socket_path != NULL && (mic_fd = make_listen_socket(g_mic_socket_path)) < 0) {
         return 1;
     }
-    fprintf(stderr, "[audiod] socket=%s mic_socket=%s map=%s idle_timeout_s=%d\n",
+    fprintf(stderr, "socket=%s mic_socket=%s map=%s idle_timeout_s=%d\n",
             g_playback_socket ? g_socket_path : "none",
             g_mic_socket_path != NULL ? g_mic_socket_path : "none", g_map_path,
             g_idle_timeout_s);
@@ -776,7 +776,7 @@ int main(int argc, char *argv[])
                     }
                 }
                 if (slot < 0) {
-                    fprintf(stderr, "[audiod] MAX_CLIENTS client slots in use\n");
+                    fprintf(stderr, "MAX_CLIENTS client slots in use\n");
                     close(cfd);
                     continue;
                 }
@@ -789,7 +789,7 @@ int main(int argc, char *argv[])
             }
             if (c->state == CLIENT_HEADER) {
                 if (c->hdrlen + 1 >= sizeof(c->hdrbuf)) {
-                    fprintf(stderr, "[audiod] header line exceeds HEADER_MAX\n");
+                    fprintf(stderr, "header line exceeds HEADER_MAX\n");
                     close(c->fd);
                     c->fd = -1;
                     continue;
@@ -813,7 +813,7 @@ int main(int argc, char *argv[])
                 int rc = parse_header_line(c->hdrbuf, c->is_mic ? LABELS_MIC : LABELS_PLAYBACK,
                                             c->label, sizeof(c->label), &c->rate, &c->channels);
                 if (rc != 0) {
-                    fprintf(stderr, "[audiod] failed to parse %s header '%s'\n",
+                    fprintf(stderr, "failed to parse %s header '%s'\n",
                             c->is_mic ? "microphone" : "playback", c->hdrbuf);
                     close(c->fd);
                     c->fd = -1;
@@ -857,7 +857,7 @@ int main(int argc, char *argv[])
                 c->last_activity = mono_now();
                 ring_write(c, buf, (size_t)got);
                 if (g_verbose) {
-                    fprintf(stderr, "[audiod] %s +%zd bytes queued=%zu\n", c->label, got,
+                    fprintf(stderr, "%s +%zd bytes queued=%zu\n", c->label, got,
                             ring_available(c));
                 }
             } else if (got == 0 || (got < 0 && errno != EINTR && errno != EAGAIN)) {
@@ -871,7 +871,7 @@ int main(int argc, char *argv[])
                 struct client *c = &g_clients[i];
                 if (c->fd >= 0 && !(c->is_mic && c->state == CLIENT_STREAM) &&
                     now - c->last_activity >= g_idle_timeout_s) {
-                    fprintf(stderr, "[audiod] %s idle for %lds\n",
+                    fprintf(stderr, "%s idle for %lds\n",
                             c->label[0] ? c->label : "no-label", (long)(now - c->last_activity));
                     drop_client(c);
                 }
@@ -889,7 +889,7 @@ int main(int argc, char *argv[])
                 char resolved[NAME_MAX_];
                 lookup_app_name(c->label, resolved, sizeof(resolved));
                 if (strcmp(resolved, c->app) != 0) {
-                    fprintf(stderr, "[audiod] %s renamed app '%s' -> '%s'\n", c->label, c->app,
+                    fprintf(stderr, "%s renamed app '%s' -> '%s'\n", c->label, c->app,
                             resolved);
                     snprintf(c->app, sizeof(c->app), "%s", resolved);
                     rename_stream(c);

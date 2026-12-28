@@ -74,7 +74,7 @@ class Vp9Decoder : public DecoderCore {
                 VASurfaceID target);
   void SetSlots(uint32_t mask, VASurfaceID surface, VASurfaceID keep);
   void ClearSlots(uint32_t mask, vp9::ParseState* state);
-  void ReleaseOrphans(const VASurfaceID (&before)[vp9::kNumRefFrames], VASurfaceID keep);
+  void ReleaseUnreferenced(const VASurfaceID (&before)[vp9::kNumRefFrames], VASurfaceID keep);
   bool InSlots(VASurfaceID s) const;
 
   DecoderHost* host_;
@@ -95,7 +95,7 @@ bool Vp9Decoder::InSlots(VASurfaceID s) const {
 }
 
 // release the surfaces in before that are neither keep nor in slots_
-void Vp9Decoder::ReleaseOrphans(const VASurfaceID (&before)[vp9::kNumRefFrames], VASurfaceID keep) {
+void Vp9Decoder::ReleaseUnreferenced(const VASurfaceID (&before)[vp9::kNumRefFrames], VASurfaceID keep) {
   for (int i = 0; i < vp9::kNumRefFrames; i++) {
     const VASurfaceID s = before[i];
     if (s == VA_INVALID_SURFACE || s == keep || InSlots(s)) continue;
@@ -112,7 +112,7 @@ void Vp9Decoder::SetSlots(uint32_t mask, VASurfaceID surface, VASurfaceID keep) 
   for (int i = 0; i < vp9::kNumRefFrames; i++) {
     if ((mask >> i) & 1) slots_[i] = surface;
   }
-  ReleaseOrphans(before, keep);
+  ReleaseUnreferenced(before, keep);
 }
 
 // empty the slots in mask and mark the slots invalid in state

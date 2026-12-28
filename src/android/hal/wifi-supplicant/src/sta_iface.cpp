@@ -73,7 +73,7 @@ void StaIface::Post(Cmd cmd, int32_t net) {
   Engine::Get().Wake();
 }
 
-// run fn when the last callback's process has died
+// run fn when the last callback's process has exited
 void StaIface::OnCallbacksDied(std::function<void()> fn) {
   callbacks_.OnDeath([fn](size_t left) {
     if (left == 0) fn();
@@ -201,7 +201,7 @@ void StaIface::RunLocked(Cmd cmd, int32_t net, Clock::time_point now) {
     case Cmd::kReassociate:
       if (selected_ >= 0) BeginLocked(selected_, true, true, now);
       return;
-    case Cmd::kForget:
+    case Cmd::kDeselect:
       if (selected_ == net) selected_ = -1;
       if (want_ == net || ((phase_ == Phase::kConnected || phase_ == Phase::kConnecting) && target_.net == net))
         AbortLocked();
@@ -518,7 +518,7 @@ ScopedAStatus StaIface::removeNetwork(int32_t id) {
     if (it == networks_.end()) return Status(SupplicantStatusCode::FAILURE_NETWORK_UNKNOWN);
     net = it->second;
     networks_.erase(it);
-    cmds_.emplace_back(Cmd::kForget, id);
+    cmds_.emplace_back(Cmd::kDeselect, id);
   }
   net->Invalidate();
   Engine::Get().Wake();
@@ -686,7 +686,7 @@ ScopedAStatus StaNetwork::disable() {
   auto iface = iface_.lock();
   if (!iface) return Invalid();
   SetEnabled(false);
-  iface->Post(StaIface::Cmd::kForget, id_);
+  iface->Post(StaIface::Cmd::kDeselect, id_);
   return ScopedAStatus::ok();
 }
 

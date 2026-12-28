@@ -15,7 +15,7 @@ RemainAfterExit=yes
 EnvironmentFile=-/etc/rhizo/androidd.env
 EnvironmentFile=-/var/lib/rhizo/androidd-runtime.env
 EnvironmentFile=-/var/lib/rhizo/host-mode-kept.env
-Environment=RHIZO_FLIP_EARLY=1
+Environment=RHIZO_ENFORCE_EARLY=1
 ExecStart=/usr/bin/python3 /usr/lib/rhizo/launcher3.py selinux_setup --policy-only
 ExecStop=/usr/bin/python3 /usr/lib/rhizo/launcher3.py policy-stop
 StandardOutput=append:/var/log/rhizo/policy.log

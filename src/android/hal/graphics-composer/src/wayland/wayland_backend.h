@@ -215,7 +215,7 @@ class WaylandBackend {
 
   std::vector<WaylandOutputInfo> ListOutputs() const;
 
-  void KickVsync(int64_t displayId);
+  void RequestVsync(int64_t displayId);
 
   bool SetCursorSurface(int64_t displayId, const uint8_t* pixelsArgb8888, int32_t width,
                         int32_t height, int32_t strideBytes, int32_t hotspotX, int32_t hotspotY);

@@ -242,7 +242,7 @@ static int g_timer_fd = -1;
 static int g_pipewire_lost = 0;
 
 static int g_sync_seq = 0;
-static int g_settled = 0;
+static int g_synced = 0;
 static int g_dirty = 0;
 static int g_stream_count = 0;
 
@@ -1105,11 +1105,11 @@ static void mark_dirty(void)
     wake();
 }
 
-// call pw_core_sync and clear g_settled
+// call pw_core_sync and clear g_synced
 static int issue_sync(void)
 {
     g_sync_seq = pw_core_sync(g_core, PW_ID_CORE, g_sync_seq);
-    g_settled = 0;
+    g_synced = 0;
     return g_sync_seq;
 }
 
@@ -1150,7 +1150,7 @@ static void mode_text(const struct rhizo_camera_mode *m, char *out, size_t len)
 static void log_camera(const struct cam_node *n)
 {
     if (n->n_modes == 0) {
-        fprintf(stderr, "[camerad] skipping camera '%s' with %s\n", n->key,
+        fprintf(stderr, "skipping camera '%s' with %s\n", n->key,
                 n->saw_compressed ? "compressed formats only" : "no raw or MJPG format");
         return;
     }
@@ -1162,7 +1162,7 @@ static void log_camera(const struct cam_node *n)
         used += (size_t)snprintf(line + used, sizeof(line) - used, " %s%s", m,
                                  n->modes[i].formats[0] == FORMAT_MJPG ? "(MJPG)" : "");
     }
-    fprintf(stderr, "[camerad] camera '%s' name='%s' facing=%s %u mode%s%s\n", n->key, n->name, facing_name(n->facing),
+    fprintf(stderr, "camera '%s' name='%s' facing=%s %u mode%s%s\n", n->key, n->name, facing_name(n->facing),
             n->n_modes, n->n_modes == 1 ? "" : "s", line);
 }
 
@@ -1177,7 +1177,7 @@ static void start_enum(struct cam_node *n)
         return;
     }
     if (n->cand == NULL && (n->cand = calloc(MAX_CANDIDATES, sizeof(*n->cand))) == NULL) {
-        fprintf(stderr, "[camerad] calloc failed for node %u\n", n->id);
+        fprintf(stderr, "calloc failed for node %u\n", n->id);
         return;
     }
     n->enum_deferred = 0;
@@ -1245,12 +1245,12 @@ static void on_node_info(void *data, const struct pw_node_info *info)
     memcpy(n->key, key, sizeof(key));
     memcpy(n->name, name, sizeof(name));
     if (!camera) {
-        fprintf(stderr, "[camerad] node %u '%s' is a Video/Source but not a camera media.role='%s' "
+        fprintf(stderr, "node %u '%s' is a Video/Source but not a camera media.role='%s' "
                         "factory='%s'\n", n->id, key, role ? role : "-", factory ? factory : "-");
     } else if (n->enumerated) {
         log_camera(n);
     } else {
-        fprintf(stderr, "[camerad] node %u '%s' is a camera media.role='%s' factory='%s'\n",
+        fprintf(stderr, "node %u '%s' is a camera media.role='%s' factory='%s'\n",
                 n->id, key, role ? role : "-", factory ? factory : "-");
     }
     mark_dirty();
@@ -1297,7 +1297,7 @@ static const struct pw_port_events port_events = {
 };
 
 // destroy the port proxy and clear the node modes
-static void forget_port(struct cam_node *n)
+static void release_port(struct cam_node *n)
 {
     if (n->port_proxy != NULL) {
         spa_hook_remove(&n->port_listener);
@@ -1348,7 +1348,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
             }
         }
         if (n == NULL) {
-            fprintf(stderr, "[camerad] %d nodes tracked, skipping node %u\n", MAX_NODES, id);
+            fprintf(stderr, "%d nodes tracked, skipping node %u\n", MAX_NODES, id);
             return;
         }
         memset(n, 0, sizeof(*n));
@@ -1360,7 +1360,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
         }
         n->proxy = pw_registry_bind(g_registry, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0);
         if (n->proxy == NULL) {
-            fprintf(stderr, "[camerad] pw_registry_bind failed for node %u\n", id);
+            fprintf(stderr, "pw_registry_bind failed for node %u\n", id);
             return;
         }
         n->used = 1;
@@ -1369,7 +1369,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
         pw_node_add_listener((struct pw_node *)n->proxy, &n->listener, &node_events, n);
         issue_sync();
         if (g_verbose) {
-            fprintf(stderr, "[camerad] Video/Source node %u serial=%s\n", id, n->serial);
+            fprintf(stderr, "Video/Source node %u serial=%s\n", id, n->serial);
         }
     } else if (strcmp(type, PW_TYPE_INTERFACE_Port) == 0) {
         const char *dir = spa_dict_lookup(props, PW_KEY_PORT_DIRECTION);
@@ -1383,7 +1383,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
         }
         n->port_proxy = pw_registry_bind(g_registry, id, PW_TYPE_INTERFACE_Port, PW_VERSION_PORT, 0);
         if (n->port_proxy == NULL) {
-            fprintf(stderr, "[camerad] pw_registry_bind failed for port %u of node %u\n", id, n->id);
+            fprintf(stderr, "pw_registry_bind failed for port %u of node %u\n", id, n->id);
             return;
         }
         n->port_id = id;
@@ -1392,7 +1392,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
     }
 }
 
-// end the streams on a removed node and clear the node, or call forget_port for a removed port
+// end the streams on a removed node and clear the node, or call release_port for a removed port
 static void on_global_remove(void *data, uint32_t id)
 {
     (void)data;
@@ -1402,7 +1402,7 @@ static void on_global_remove(void *data, uint32_t id)
             continue;
         }
         if (n->port_id == id) {
-            forget_port(n);
+            release_port(n);
             continue;
         }
         if (n->id != id) {
@@ -1417,9 +1417,9 @@ static void on_global_remove(void *data, uint32_t id)
             }
         }
         if (n->is_camera) {
-            fprintf(stderr, "[camerad] camera '%s' (node %u) removed\n", n->key, id);
+            fprintf(stderr, "camera '%s' (node %u) removed\n", n->key, id);
         }
-        forget_port(n);
+        release_port(n);
         spa_hook_remove(&n->listener);
         pw_proxy_destroy(n->proxy);
         memset(n, 0, sizeof(*n));
@@ -1445,8 +1445,8 @@ static void on_core_done(void *data, uint32_t id, int seq)
             finish_enum(&g_nodes[i]);
         }
     }
-    if (seq == g_sync_seq && !g_settled) {
-        g_settled = 1;
+    if (seq == g_sync_seq && !g_synced) {
+        g_synced = 1;
         mark_dirty();
     }
 }
@@ -1456,7 +1456,7 @@ static void on_core_error(void *data, uint32_t id, int seq, int res, const char 
 {
     (void)data;
     (void)seq;
-    fprintf(stderr, "[camerad] pw_core error id=%u res=%s message='%s'\n", id, spa_strerror(res),
+    fprintf(stderr, "pw_core error id=%u res=%s message='%s'\n", id, spa_strerror(res),
             message ? message : "");
     if (id == PW_ID_CORE && res == -EPIPE) {
         g_pipewire_lost = 1;
@@ -1552,7 +1552,7 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
         info.framerate = mjpg.framerate;
     } else if (!parsed || media_subtype != SPA_MEDIA_SUBTYPE_raw || spa_format_video_raw_parse(param, &info) < 0 ||
                info.format == FORMAT_MJPG) {
-        fprintf(stderr, "[camerad] client %d stream %u failed to parse the negotiated format\n", s->owner->id,
+        fprintf(stderr, "client %d stream %u failed to parse the negotiated format\n", s->owner->id,
                 s->stream_id);
         end_stream(s, -EPROTO);
         return;
@@ -1560,7 +1560,7 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
     const struct raw_format *f = raw_format_of(info.format);
     if (f == NULL || info.format != s->req_format || info.size.width != s->mode.mode.width ||
         info.size.height != s->mode.mode.height) {
-        fprintf(stderr, "[camerad] client %d stream %u negotiated %ux%u format %u, expected %ux%u\n",
+        fprintf(stderr, "client %d stream %u negotiated %ux%u format %u, expected %ux%u\n",
                 s->owner->id, s->stream_id, info.size.width, info.size.height, info.format, s->mode.mode.width,
                 s->mode.mode.height);
         end_stream(s, -EPROTO);
@@ -1591,7 +1591,7 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
     struct rhizo_camera_started st = {s->stream_id, s->mode.mode.width, s->mode.mode.height, rate.num, rate.denom, 0};
     memcpy(MSG_PAYLOAD(m), &st, sizeof(st));
     s->started = 1;
-    fprintf(stderr, "[camerad] client %d stream %u started '%s' %ux%u@%u/%u %s%s\n", s->owner->id, s->stream_id,
+    fprintf(stderr, "client %d stream %u started '%s' %ux%u@%u/%u %s%s\n", s->owner->id, s->stream_id,
             s->key, info.size.width, info.size.height, info.framerate.num, info.framerate.denom, f->name,
             f->kind == PACKED_RGB || f->kind == MJPEG ? ""
             : s->full_range                           ? " full range"
@@ -1653,7 +1653,7 @@ static void on_process(void *data)
     }
     if (reason != NULL) {
         if (s->unreadable++ == 0) {
-            fprintf(stderr, "[camerad] client %d stream %u unreadable %s frame (%s) datas=%u type=%u offset=%u "
+            fprintf(stderr, "client %d stream %u unreadable %s frame (%s) datas=%u type=%u offset=%u "
                             "size=%u stride=%d maxsize=%u %ux%u\n", s->owner->id,
                     s->stream_id, f->name, reason, b->buffer->n_datas, d->type, d->chunk->offset, d->chunk->size,
                     d->chunk->stride, d->maxsize, w, h);
@@ -1676,7 +1676,7 @@ static void on_process(void *data)
 static void on_stream_state(void *data, enum pw_stream_state old, enum pw_stream_state state, const char *error)
 {
     struct cam_stream *s = data;
-    fprintf(stderr, "[camerad] client %d stream %u state %s -> %s%s%s\n", s->owner->id, s->stream_id,
+    fprintf(stderr, "client %d stream %u state %s -> %s%s%s\n", s->owner->id, s->stream_id,
             pw_stream_state_as_string(old), pw_stream_state_as_string(state), error ? " error=" : "",
             error ? error : "");
     if (state == PW_STREAM_STATE_ERROR) {
@@ -1712,7 +1712,7 @@ static int connect_stream(struct cam_stream *s, const struct cam_node *n)
     pw_properties_set(props, "rhizo.camera.key", n->key);
     s->stream = pw_stream_new(g_core, "rhizo.camera", props);
     if (s->stream == NULL) {
-        fprintf(stderr, "[camerad] pw_stream_new failed (%s)\n", strerror(errno));
+        fprintf(stderr, "pw_stream_new failed (%s)\n", strerror(errno));
         return -1;
     }
     pw_stream_add_listener(s->stream, &s->listener, &stream_events, s);
@@ -1742,7 +1742,7 @@ static int connect_stream(struct cam_stream *s, const struct cam_node *n)
     int res = pw_stream_connect(s->stream, PW_DIRECTION_INPUT, PW_ID_ANY,
                                 PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, params, 1);
     if (res < 0) {
-        fprintf(stderr, "[camerad] pw_stream_connect failed for '%s' (%s)\n", n->key, spa_strerror(res));
+        fprintf(stderr, "pw_stream_connect failed for '%s' (%s)\n", n->key, spa_strerror(res));
         spa_hook_remove(&s->listener);
         pw_stream_destroy(s->stream);
         s->stream = NULL;
@@ -1788,7 +1788,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
     struct rhizo_camera_mode asked = {req->width, req->height, req->fps_num, req->fps_den};
     mode_text(&asked, mode, sizeof(mode));
     if (stream_by_id(c, req->stream_id) != NULL) {
-        fprintf(stderr, "[camerad] client %d opened stream %u twice\n", c->id, req->stream_id);
+        fprintf(stderr, "client %d opened stream %u twice\n", c->id, req->stream_id);
         return -1;
     }
     struct cam_node *cams[RHIZO_CAMERA_MAX_CAMERAS], *n = NULL;
@@ -1800,7 +1800,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
         }
     }
     if (n == NULL) {
-        fprintf(stderr, "[camerad] client %d stream %u key '%s' is not listed\n", c->id, req->stream_id, req->key);
+        fprintf(stderr, "client %d stream %u key '%s' is not listed\n", c->id, req->stream_id, req->key);
         send_stopped(c, req->stream_id, -ENODEV);
         return 0;
     }
@@ -1813,7 +1813,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
     struct spa_fraction want = SPA_FRACTION(req->fps_num, req->fps_den);
     if (m == NULL || want.num == 0 || want.denom == 0 ||
         fps_cmp(want.num, want.denom, m->mode.fps_num, m->mode.fps_den) > 0) {
-        fprintf(stderr, "[camerad] client %d stream %u camera '%s' has no mode for %s\n", c->id, req->stream_id, n->key,
+        fprintf(stderr, "client %d stream %u camera '%s' has no mode for %s\n", c->id, req->stream_id, n->key,
                 mode);
         send_stopped(c, req->stream_id, -EINVAL);
         return 0;
@@ -1827,7 +1827,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
             if (o->used && o->node_id == n->id &&
                 (o->mode.mode.width != m->mode.width || o->mode.mode.height != m->mode.height ||
                  o->req_format != format || frac_cmp(o->req_rate, rate) != 0)) {
-                fprintf(stderr, "[camerad] client %d stream %u camera '%s' is open at another size or rate\n", c->id,
+                fprintf(stderr, "client %d stream %u camera '%s' is open at another size or rate\n", c->id,
                         req->stream_id, n->key);
                 send_stopped(c, req->stream_id, -EBUSY);
                 return 0;
@@ -1841,7 +1841,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
         }
     }
     if (s == NULL) {
-        fprintf(stderr, "[camerad] client %d stream %u streams_open=%d\n", c->id, req->stream_id,
+        fprintf(stderr, "client %d stream %u streams_open=%d\n", c->id, req->stream_id,
                 STREAMS_PER_CLIENT);
         send_stopped(c, req->stream_id, -EMFILE);
         return 0;
@@ -1864,7 +1864,7 @@ static int open_stream(struct client *c, const struct rhizo_camera_open *req)
     s->used = 1;
     g_stream_count++;
     const struct raw_format *f = raw_format_of(format);
-    fprintf(stderr, "[camerad] client %d stream %u opening '%s' node=%u serial=%s for %s at %u/%u%s as %s\n",
+    fprintf(stderr, "client %d stream %u opening '%s' node=%u serial=%s for %s at %u/%u%s as %s\n",
             c->id, req->stream_id, n->key, n->id, n->serial, mode, rate.num, rate.denom,
             kind == RATE_NOMINAL ? " RATE_NOMINAL" : "", f ? f->name : "?");
     return 0;
@@ -1876,11 +1876,11 @@ static void close_stream(struct client *c, uint32_t stream_id)
     struct cam_stream *s = stream_by_id(c, stream_id);
     if (s == NULL) {
         if (g_verbose) {
-            fprintf(stderr, "[camerad] client %d CLOSE stream %u is not open\n", c->id, stream_id);
+            fprintf(stderr, "client %d CLOSE stream %u is not open\n", c->id, stream_id);
         }
         return;
     }
-    fprintf(stderr, "[camerad] client %d stream %u closed frames=%llu dropped=%llu unreadable=%llu\n", c->id,
+    fprintf(stderr, "client %d stream %u closed frames=%llu dropped=%llu unreadable=%llu\n", c->id,
             stream_id, (unsigned long long)s->frames, (unsigned long long)s->dropped,
             (unsigned long long)s->unreadable);
     destroy_stream(s);
@@ -1931,7 +1931,7 @@ static void send_lists(void)
             used += (size_t)snprintf(names + used, sizeof(names) - used, "%s'%.*s'", i ? ", " : " ",
                                      RHIZO_CAMERA_KEY_LEN - 1, info->key);
         }
-        fprintf(stderr, "[camerad] listing %d camera%s%s%s\n", count, count == 1 ? "" : "s", names,
+        fprintf(stderr, "listing %d camera%s%s%s\n", count, count == 1 ? "" : "s", names,
                 left > 0 ? ", skipped cameras past RHIZO_CAMERA_MAX_CAMERAS" : "");
     }
     for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -1943,10 +1943,10 @@ static void send_lists(void)
     }
 }
 
-// queue the LIST for a HELLO if g_settled is set, or set wants_list
+// queue the LIST for a HELLO if g_synced is set, or set wants_list
 static void answer_hello(struct client *c)
 {
-    if (g_settled && g_list_valid && g_list_due_ms == 0) {
+    if (g_synced && g_list_valid && g_list_due_ms == 0) {
         send_list(c);
         return;
     }
@@ -1980,17 +1980,17 @@ static int dispatch(struct client *c, uint32_t type, const unsigned char *p, uin
     if (type == RHIZO_CAMERA_HELLO) {
         struct rhizo_camera_hello h;
         if (len < sizeof(h)) {
-            fprintf(stderr, "[camerad] client %d HELLO is shorter than rhizo_camera_hello\n", c->id);
+            fprintf(stderr, "client %d HELLO is shorter than rhizo_camera_hello\n", c->id);
             return -1;
         }
         memcpy(&h, p, sizeof(h));
         if (h.version != RHIZO_CAMERA_PROTOCOL_VERSION) {
-            fprintf(stderr, "[camerad] client %d HELLO version %u != RHIZO_CAMERA_PROTOCOL_VERSION %u\n",
+            fprintf(stderr, "client %d HELLO version %u != RHIZO_CAMERA_PROTOCOL_VERSION %u\n",
                     c->id, h.version, RHIZO_CAMERA_PROTOCOL_VERSION);
             return -1;
         }
         if (!c->hello) {
-            fprintf(stderr, "[camerad] HELLO from client %d\n", c->id);
+            fprintf(stderr, "HELLO from client %d\n", c->id);
         }
         c->hello = 1;
         pw_thread_loop_lock(g_loop);
@@ -1999,18 +1999,18 @@ static int dispatch(struct client *c, uint32_t type, const unsigned char *p, uin
         return 0;
     }
     if (!c->hello) {
-        fprintf(stderr, "[camerad] client %d message type %u before HELLO\n", c->id, type);
+        fprintf(stderr, "client %d message type %u before HELLO\n", c->id, type);
         return -1;
     }
     if (type == RHIZO_CAMERA_OPEN) {
         struct rhizo_camera_open o;
         if (len < sizeof(o)) {
-            fprintf(stderr, "[camerad] client %d OPEN is shorter than rhizo_camera_open\n", c->id);
+            fprintf(stderr, "client %d OPEN is shorter than rhizo_camera_open\n", c->id);
             return -1;
         }
         memcpy(&o, p, sizeof(o));
         if (memchr(o.key, '\0', sizeof(o.key)) == NULL) {
-            fprintf(stderr, "[camerad] client %d OPEN key is not terminated\n", c->id);
+            fprintf(stderr, "client %d OPEN key is not terminated\n", c->id);
             return -1;
         }
         pw_thread_loop_lock(g_loop);
@@ -2020,7 +2020,7 @@ static int dispatch(struct client *c, uint32_t type, const unsigned char *p, uin
     }
     struct rhizo_camera_close cl;
     if (len < sizeof(cl)) {
-        fprintf(stderr, "[camerad] client %d CLOSE is shorter than rhizo_camera_close\n", c->id);
+        fprintf(stderr, "client %d CLOSE is shorter than rhizo_camera_close\n", c->id);
         return -1;
     }
     memcpy(&cl, p, sizeof(cl));
@@ -2047,7 +2047,7 @@ static int client_read(struct client *c)
             const char *reason = NULL;
             memcpy(&c->hdr, c->in, HDR_LEN);
             if (header_ok(&c->hdr, &reason) != 0) {
-                fprintf(stderr, "[camerad] client %d %s magic=0x%08x type=%u length=%u\n", c->id, reason,
+                fprintf(stderr, "client %d %s magic=0x%08x type=%u length=%u\n", c->id, reason,
                         c->hdr.magic, c->hdr.type, c->hdr.length);
                 return -1;
             }
@@ -2073,7 +2073,7 @@ static void drop_client(struct client *c, const char *reason)
     for (int i = 0; i < STREAMS_PER_CLIENT; i++) {
         struct cam_stream *s = &c->streams[i];
         if (s->used) {
-            fprintf(stderr, "[camerad] client %d stream %u released frames=%llu dropped=%llu unreadable=%llu\n",
+            fprintf(stderr, "client %d stream %u released frames=%llu dropped=%llu unreadable=%llu\n",
                     c->id, s->stream_id, (unsigned long long)s->frames, (unsigned long long)s->dropped,
                     (unsigned long long)s->unreadable);
             destroy_stream(s);
@@ -2093,7 +2093,7 @@ static void drop_client(struct client *c, const char *reason)
     pthread_mutex_unlock(&g_qlock);
     close(c->fd);
     c->fd = -1;
-    fprintf(stderr, "[camerad] client %d %s\n", c->id, reason);
+    fprintf(stderr, "client %d %s\n", c->id, reason);
 }
 
 // log a refused connection if REFUSAL_LOG_MS passed since the last refusal line
@@ -2104,7 +2104,7 @@ static void log_refusal(const char *reason)
         g_refusals_unlogged++;
         return;
     }
-    fprintf(stderr, "[camerad] refused a connection from %s", reason);
+    fprintf(stderr, "refused a connection from %s", reason);
     if (g_refusals_unlogged > 0) {
         fprintf(stderr, " unlogged_refusals=%lu", g_refusals_unlogged);
     }
@@ -2133,7 +2133,7 @@ static void accept_client(int listen_fd)
         }
     }
     if (c == NULL) {
-        fprintf(stderr, "[camerad] %d clients connected, refused a connection\n", MAX_CLIENTS);
+        fprintf(stderr, "%d clients connected, refused a connection\n", MAX_CLIENTS);
         close(fd);
         return;
     }
@@ -2151,7 +2151,7 @@ static void accept_client(int listen_fd)
     c->head = c->tail = NULL;
     c->control_bytes = 0;
     pthread_mutex_unlock(&g_qlock);
-    fprintf(stderr, "[camerad] client %d connected\n", c->id);
+    fprintf(stderr, "client %d connected\n", c->id);
 }
 
 // call malloc_trim if no queued frame has a serial at or below g_trim_mark
@@ -2175,7 +2175,7 @@ static void maybe_trim(void)
     malloc_trim(0);
 #endif
     if (g_verbose) {
-        fprintf(stderr, "[camerad] malloc_trim(0)\n");
+        fprintf(stderr, "malloc_trim(0)\n");
     }
 }
 
@@ -2191,13 +2191,13 @@ static void write_status(int cameras, int streams)
     snprintf(tmp, sizeof(tmp), "%s.new", g_status_path);
     FILE *f = fopen(tmp, "w");
     if (f == NULL) {
-        fprintf(stderr, "[camerad] failed to write %s (%s)\n", tmp, strerror(errno));
+        fprintf(stderr, "failed to write %s (%s)\n", tmp, strerror(errno));
         return;
     }
     fprintf(f, "cameras=%d\nstreams=%d\n", cameras, streams);
     fclose(f);
     if (rename(tmp, g_status_path) != 0) {
-        fprintf(stderr, "[camerad] failed to write %s (%s)\n", g_status_path, strerror(errno));
+        fprintf(stderr, "failed to write %s (%s)\n", g_status_path, strerror(errno));
     }
 }
 
@@ -2244,12 +2244,12 @@ static void service(void)
                 continue;
             }
             if (!s->ended && !s->started && now >= s->deadline_ms) {
-                fprintf(stderr, "[camerad] client %d stream %u no format negotiated in %d ms\n", c->id, s->stream_id,
+                fprintf(stderr, "client %d stream %u no format negotiated in %d ms\n", c->id, s->stream_id,
                         OPEN_TIMEOUT_MS);
                 end_stream(s, -ETIMEDOUT);
             }
             if (s->ended) {
-                fprintf(stderr, "[camerad] client %d stream %u stopped (%s) frames=%llu dropped=%llu "
+                fprintf(stderr, "client %d stream %u stopped (%s) frames=%llu dropped=%llu "
                                 "unreadable=%llu\n", c->id, s->stream_id, strerror(-s->end_error),
                         (unsigned long long)s->frames, (unsigned long long)s->dropped,
                         (unsigned long long)s->unreadable);
@@ -2270,7 +2270,7 @@ static void service(void)
     }
     if (g_list_due_ms != 0 && now >= g_list_due_ms) {
         g_list_due_ms = 0;
-        if (g_settled) {
+        if (g_synced) {
             send_lists();
         }
     }
@@ -2304,7 +2304,7 @@ static int make_listen_socket(const char *path)
 {
     struct sockaddr_un addr;
     if (strlen(path) >= sizeof(addr.sun_path)) {
-        fprintf(stderr, "[camerad] %s is longer than sun_path\n", path);
+        fprintf(stderr, "%s is longer than sun_path\n", path);
         return -1;
     }
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -2316,7 +2316,7 @@ static int make_listen_socket(const char *path)
     addr.sun_family = AF_UNIX;
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
     if (socket_path_is_live(path)) {
-        fprintf(stderr, "[camerad] socket %s is still listening\n", path);
+        fprintf(stderr, "socket %s is still listening\n", path);
         close(fd);
         return -1;
     }
@@ -2372,7 +2372,7 @@ int main(int argc, char *argv[])
             g_socket_path = argv[++i];
         } else if (strcmp(argv[i], "--peer-uid") == 0 && i + 1 < argc) {
             if (rhizo_peer_parse_uid(argv[++i], &g_peer_uid) != 0) {
-                fprintf(stderr, "[camerad] failed to parse --peer-uid '%s'\n", argv[i]);
+                fprintf(stderr, "failed to parse --peer-uid '%s'\n", argv[i]);
                 usage(argv[0]);
                 return 2;
             }
@@ -2414,16 +2414,16 @@ int main(int argc, char *argv[])
     pw_init(&argc, &argv);
     g_loop = pw_thread_loop_new("rhizo-camerad", NULL);
     if (g_loop == NULL) {
-        fprintf(stderr, "[camerad] pw_thread_loop_new failed\n");
+        fprintf(stderr, "pw_thread_loop_new failed\n");
         return 1;
     }
     g_context = pw_context_new(pw_thread_loop_get_loop(g_loop), NULL, 0);
     if (g_context == NULL) {
-        fprintf(stderr, "[camerad] pw_context_new failed\n");
+        fprintf(stderr, "pw_context_new failed\n");
         return 1;
     }
     if (pw_thread_loop_start(g_loop) != 0) {
-        fprintf(stderr, "[camerad] pw_thread_loop_start failed\n");
+        fprintf(stderr, "pw_thread_loop_start failed\n");
         return 1;
     }
     pw_thread_loop_lock(g_loop);
@@ -2436,7 +2436,7 @@ int main(int argc, char *argv[])
     }
     pw_thread_loop_unlock(g_loop);
     if (g_core == NULL || g_registry == NULL) {
-        fprintf(stderr, "[camerad] pw_context_connect failed\n");
+        fprintf(stderr, "pw_context_connect failed\n");
         return 1;
     }
 
@@ -2445,13 +2445,13 @@ int main(int argc, char *argv[])
         return 1;
     }
     write_status(0, 0);
-    fprintf(stderr, "[camerad] listening on %s protocol=%u pipewire=%s\n", g_socket_path,
+    fprintf(stderr, "listening on %s protocol=%u pipewire=%s\n", g_socket_path,
             RHIZO_CAMERA_PROTOCOL_VERSION, pw_get_library_version());
     if (g_peer_uid != AID_CAMERASERVER || g_peer_cgroup != NULL) {
-        fprintf(stderr, "[camerad] --peer-uid %ld --peer-cgroup %s\n",
+        fprintf(stderr, "--peer-uid %ld --peer-cgroup %s\n",
                 g_peer_uid, g_peer_cgroup != NULL ? g_peer_cgroup : "unset");
     } else {
-        fprintf(stderr, "[camerad] peer uid=%d cgroup below /rhizo[-N] or androidd[@N].service/android\n",
+        fprintf(stderr, "peer uid=%d cgroup below /rhizo[-N] or androidd[@N].service/android\n",
                 AID_CAMERASERVER);
     }
 
@@ -2531,7 +2531,7 @@ int main(int argc, char *argv[])
     pw_thread_loop_lock(g_loop);
     for (int i = 0; i < MAX_NODES; i++) {
         if (g_nodes[i].used) {
-            forget_port(&g_nodes[i]);
+            release_port(&g_nodes[i]);
             spa_hook_remove(&g_nodes[i].listener);
             pw_proxy_destroy(g_nodes[i].proxy);
             g_nodes[i].used = 0;
@@ -2544,6 +2544,6 @@ int main(int argc, char *argv[])
     pw_context_destroy(g_context);
     pw_thread_loop_destroy(g_loop);
     pw_deinit();
-    fprintf(stderr, "[camerad] stopped%s\n", g_pipewire_lost ? " after pw_core error -EPIPE" : "");
+    fprintf(stderr, "stopped%s\n", g_pipewire_lost ? " after pw_core error -EPIPE" : "");
     return g_pipewire_lost ? 1 : 0;
 }

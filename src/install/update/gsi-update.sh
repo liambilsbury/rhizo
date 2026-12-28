@@ -10,7 +10,7 @@ refuse() { local t="$1"; shift; log "$*"; echo "RHIZO_GSI_UPDATE_REFUSED reason=
 failstop() { local t="$1"; shift; log "$*"; echo "RHIZO_GSI_UPDATE_FAILED reason=$t"; exit 1; }
 # print the usage text
 usage() {
-  echo "gsi-update.sh update|rollback|abort|status|begin-boot|confirm|kernel-check|adopt [--release R] [--tries N] [--timeout S]"
+  echo "gsi-update.sh update|rollback|abort|status|begin-boot|confirm|kernel-check|set-current [--release R] [--tries N] [--timeout S]"
 }
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -492,7 +492,7 @@ cmd_confirm() {
 }
 
 # mark a prepared release current
-cmd_adopt() {
+cmd_set_current() {
   local rel="" good armed
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -538,7 +538,7 @@ case "${1:-}" in
   begin-boot) shift; cmd_begin_boot "$@" ;;
   confirm)    shift; cmd_confirm "$@" ;;
   kernel-check) shift; cmd_kernel_check "$@" ;;
-  adopt)      shift; cmd_adopt "$@" ;;
+  set-current) shift; cmd_set_current "$@" ;;
   "")         usage; exit 2 ;;
   *)          echo "[$PROG] unknown command '$1'" >&2; exit 2 ;;
 esac

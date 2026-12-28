@@ -71,7 +71,7 @@ def stage_host_battery(state_dir, data, log=kmsg, owner=(0, 0)):
         except FileNotFoundError:
             pass
         except OSError as e:
-            log(f"RHIZO_MARKER battery_relay=stale-unlink-failed err={errno.errorcode.get(e.errno, e.errno)}")
+            log(f"RHIZO_MARKER battery_relay=unlink-failed err={errno.errorcode.get(e.errno, e.errno)}")
         return None
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644)
@@ -115,7 +115,7 @@ def _drop_host_battery(path, log=kmsg):
         log(f"failed to unlink {path} ({e.strerror})")
 
 
-def settle_host_battery(path, result, log=kmsg):
+def check_host_battery(path, result, log=kmsg):
     """return True for a labeled host-battery and unlink an unlabeled host-battery"""
     if path is None or result == "ok":
         return True
@@ -182,7 +182,7 @@ def prelabel_vendor_tree(root):
         kmsg(f"RHIZO_MARKER selinuxns=vendor-prelabel-failed status={os.waitstatus_to_exitcode(status)}")
     if device_state != "ok":
         refuse_device_state_label(RHIZO_DEVICE_STATE_DIR, device_state or f"no-output:{os.waitstatus_to_exitcode(status)}")
-    settle_host_battery(battery_path, battery_state or "no-output")
+    check_host_battery(battery_path, battery_state or "no-output")
 
 
 def device_state_dir_refusal(path, root):
@@ -807,14 +807,14 @@ def _stage_coldboot(sys_root="/sys", proc_root="/proc"):
 
 
 SYS_DEVICES_SIDE = "/real_sys_devices"
-REGEN_DECOY = "virtual/net/lo/uevent"
+UEVENT_SOURCE = "virtual/net/lo/uevent"
 
 
 def plan_sys_devices_shadow(children):
     """return the ops for a tmpfs over /sys/devices"""
     ops = [("tmpfs", None, "/sys/devices")]
     ops += [("bind", name, f"/sys/devices/{name}") for name in sorted(children)]
-    ops.append(("bind", REGEN_DECOY, "/sys/devices/uevent"))
+    ops.append(("bind", UEVENT_SOURCE, "/sys/devices/uevent"))
     return ops
 
 
@@ -826,7 +826,7 @@ def _shadow_sys_devices():
         kmsg("RHIZO_MARKER coldboot_shadow=failed reason=side-bind")
         return False
     reason = ""
-    if not os.path.exists(f"{side}/{REGEN_DECOY}"):
+    if not os.path.exists(f"{side}/{UEVENT_SOURCE}"):
         reason = "no-lo-uevent"
     ops = plan_sys_devices_shadow(os.listdir(side)) if not reason else []
     covered = False
@@ -861,7 +861,7 @@ def _shadow_sys_devices():
     if reason:
         kmsg(f"RHIZO_MARKER coldboot_shadow=failed reason={reason}")
         return False
-    kmsg(f"RHIZO_MARKER coldboot_shadow=ok children={len(ops) - 2} uevent={REGEN_DECOY}")
+    kmsg(f"RHIZO_MARKER coldboot_shadow=ok children={len(ops) - 2} uevent={UEVENT_SOURCE}")
     return True
 
 
@@ -993,7 +993,7 @@ def _mask_iio_devices():
     for src, number, present in binds:
         dst = f"{top}/{number}"
         if not present:
-            failed.append(f"bind:{number}:gone")
+            failed.append(f"bind:{number}:missing")
             continue
         os.makedirs(dst, exist_ok=True)
         if not mount(src, dst, None, MS_BIND):
@@ -1267,15 +1267,15 @@ class InputFence:
 
     def vanished(self):
         """return a remove decision for each published node with a sysfs dev value other than dev"""
-        gone = []
+        removes = []
         for devpath, (kind, path, dev) in list(self.seen.items()):
             if self.published.get(path) != dev:
                 continue
             if _devnum(f"{self.sys_root}{devpath}/dev") == (os.major(dev), os.minor(dev)):
                 continue
             self.seen.pop(devpath)
-            gone.append(("remove", kind, path, dev, "vanished"))
-        return gone
+            removes.append(("remove", kind, path, dev, "vanished"))
+        return removes
 
 
 def _make_input_node(path, dev, st, ops):
@@ -1338,7 +1338,7 @@ def _stage_intact(stage, kind, ops):
         named = ops.stat(name, dir_fd=final_fd, follow_symlinks=False)
         held = ops.fstat(stage_fd)
     except OSError as e:
-        return f"gone:{e.errno}"
+        return f"missing:{e.errno}"
     if (named.st_dev, named.st_ino) != ident or (held.st_dev, held.st_ino) != ident:
         return "replaced"
     if not stat.S_ISDIR(named.st_mode) or (held.st_uid, held.st_gid, stat.S_IMODE(held.st_mode)) != (0, 0, STAGE_DIR_MODE):
@@ -1481,10 +1481,10 @@ def _make_and_label_node(node, path, dev, st, kind, log, ops, labels, fd_ops, fe
     except OSError as e:
         try:
             ops.unlink(path)
-            gone = ""
+            unlink_note = ""
         except OSError as u:
-            gone = f" remove-failed={u.errno}"
-        log(f"RHIZO_MARKER input_fence=failed reason=relabel:{e.errno} node={node}{gone}")
+            unlink_note = f" remove-failed={u.errno}"
+        log(f"RHIZO_MARKER input_fence=failed reason=relabel:{e.errno} node={node}{unlink_note}")
         return False
     try:
         ops.chown(path, uid, gid)
@@ -1514,20 +1514,20 @@ def apply_input_decision(fence, decision, root="", log=None, ops=os, labels=None
         st = None
     ours = st is not None and stat.S_ISCHR(st.st_mode) and st.st_rdev == dev
     if op in ("remove", "withhold"):
-        gone = ""
+        unlink_note = ""
         if ours:
             try:
                 ops.unlink(path)
-                gone = " removed=" + ("device-gone" if op == "remove" else
-                                      "published" if node in fence.published else "permissive-window")
+                unlink_note = " removed=" + ("device-removed" if op == "remove" else
+                                             "published" if node in fence.published else "permissive-window")
             except OSError as e:
-                gone = f" remove-failed={e.errno}"
+                unlink_note = f" remove-failed={e.errno}"
         fence.inodes.pop(node, None)
         fence.published.pop(node, None)
         _revoke_device(fence, node, dev, log)
         if op == "withhold":
             log(f"RHIZO_MARKER input_fence=withheld node={node} "
-                f"dev={os.major(dev)}:{os.minor(dev)} {reason}{gone}")
+                f"dev={os.major(dev)}:{os.minor(dev)} {reason}{unlink_note}")
         return
     if not _admit_device(fence, node, dev, log):
         return
@@ -1607,7 +1607,7 @@ def reconcile_input(fence, root="", log=None, ops=os):
         for fd in fds:
             ops.close(fd)
     if getattr(fence, "stage", None) is not None:
-        _sweep_stage(fence, log, ops)
+        _empty_stage(fence, log, ops)
     if getattr(fence, "watch", None) is not None:
         for d in ("/dev/bus", "/dev/bus/usb") + tuple(
                 "/dev/bus/usb/" + b for b in _listdir_or_empty(ops, root + "/dev/bus/usb")):
@@ -1701,7 +1701,7 @@ def prepare_input_stage(root="", log=None, ops=os):
     return stage
 
 
-def _sweep_stage(fence, log, ops):
+def _empty_stage(fence, log, ops):
     """unlink the entries of the staging directories through stage_fd and call _break_stage on a failure"""
     for kind, (_final_fd, stage_fd, _ident) in list(fence.stage.dirs.items()):
         reason = _stage_intact(fence.stage, kind, ops)
@@ -1759,9 +1759,9 @@ def _drop_reason(msg):
 class LabelClient:
     """fence connection to the label service"""
 
-    def __init__(self, listener, log=None, gone=""):
-        """store the listener, the log and the gone reason"""
-        self.listener, self.conn, self.ready, self.gone = listener, None, False, gone
+    def __init__(self, listener, log=None, unavailable=""):
+        """store the listener, the log and the unavailable reason"""
+        self.listener, self.conn, self.ready, self.unavailable = listener, None, False, unavailable
         self.deadline = self.deadline_s = None
         self.log = log or kmsg
 
@@ -1772,32 +1772,32 @@ class LabelClient:
 
     def _expire(self):
         """drop the client after the deadline"""
-        if not self.ready and not self.gone and self.deadline is not None and time.monotonic() >= self.deadline:
+        if not self.ready and not self.unavailable and self.deadline is not None and time.monotonic() >= self.deadline:
             self._drop("never-connected" if self.conn is None else "never-ready")
 
     def wait_s(self):
         """return seconds left to the deadline, or None"""
-        if self.ready or self.gone or self.deadline is None:
+        if self.ready or self.unavailable or self.deadline is None:
             return None
         return max(0.0, self.deadline - time.monotonic())
 
     def fds(self):
         """return the listener or connection to select on"""
         self._expire()
-        if self.gone:
+        if self.unavailable:
             return []
         return [self.listener if self.conn is None else self.conn]
 
     def pending(self):
-        """return whether the label service is neither ready nor gone"""
+        """return whether the label service is neither ready nor unavailable"""
         self._expire()
-        return not self.ready and not self.gone
+        return not self.ready and not self.unavailable
 
     def unusable(self):
-        """return the label service pending or gone reason, or an empty string"""
+        """return the label service pending or unavailable reason, or an empty string"""
         if self.pending():
             return "<label-service-pending>"
-        return f"<label-service-{self.gone}>" if self.gone else ""
+        return f"<label-service-{self.unavailable}>" if self.unavailable else ""
 
     def close(self):
         """close the listener and the connection"""
@@ -1807,9 +1807,9 @@ class LabelClient:
 
     def _drop(self, reason):
         """close the label service sockets and log the reason"""
-        self.gone = reason
+        self.unavailable = reason
         self.close()
-        self.log(f"RHIZO_MARKER input_fence=label-service state=gone reason={reason}")
+        self.log(f"RHIZO_MARKER input_fence=label-service state=unavailable reason={reason}")
 
     def handle(self):
         """call accept on the label service listener or read the ready line"""
@@ -2357,11 +2357,11 @@ def open_label_service(sandbox_id, log=None, path=None):
         return LabelClient(_listen_run_socket(path, 1), log)
     except OSError as e:
         log(f"RHIZO_MARKER input_fence=failed reason=label-socket:{e.errno} path={path}")
-        return LabelClient(None, log, gone=f"socket:{e.errno}")
+        return LabelClient(None, log, unavailable=f"socket:{e.errno}")
 
 
-def coldboot_primer_spec():
-    """return (path, label) for the staged nodes the primer labels"""
+def coldboot_label_spec():
+    """return (path, label) for the staged nodes the host enforce script labels"""
     skip = ("/dev/dri/renderD128", "/dev/dri/card0", "/dev/tun", "/dev/uinput")
     spec = [(DMA_HEAP_DIR[0], DMA_HEAP_DIR[2])]
     spec += [(p, v[3]) for p, v in STAGED_DEV_PERMS.items()
@@ -2867,9 +2867,9 @@ def _bind_sockets_and_shadows(mount_proc):
         if core.bind_as_owner(host_wayland_socket, dst):
             kmsg(f"wayland socket bind-mounted {host_wayland_socket} -> /dev/socket/rhizo_wayland/wayland-0")
         else:
-            kmsg(f"wayland socket bind mount FAILED {host_wayland_socket}")
+            kmsg(f"wayland socket bind mount failed {host_wayland_socket}")
     else:
-        kmsg(f"wayland socket NOT FOUND in {', '.join(wayland_tried)}")
+        kmsg(f"wayland socket not found in {', '.join(wayland_tried)}")
     host_audio_socket = os.environ.get("RHIZO_AUDIO_HOST_SOCKET", "/run/rhizo-audio/audiod")
     host_audio_dir = os.path.dirname(host_audio_socket)
     os.makedirs(f"{NEWROOT}/dev/socket/rhizo_audio", exist_ok=True)
@@ -3071,10 +3071,10 @@ def _setup_cgroups_and_selinuxfs(handoff=False):
         try:
             label_before_policy("/rhizoroot/tmp_enforce", b"u:object_r:rhizo_enforce_shadow:s0\0")
         except OSError as e:
-            kmsg(f"setxattr of the decoy enforce node failed ({e})")
+            kmsg(f"setxattr of the placeholder enforce node failed ({e})")
         mount("/rhizoroot/tmp_enforce", f"{NEWROOT}/sys/fs/selinux/enforce", None, MS_BIND)
         if RHIZO_ENFORCING:
-            kmsg("RHIZO_ENFORCING=1 with the decoy enforce node mount")
+            kmsg("RHIZO_ENFORCING=1 with the placeholder enforce node mount")
     open("/rhizoroot/tmp_power_state","w").write("")
     os.chmod("/rhizoroot/tmp_power_state", 0o644)
     mount("/rhizoroot/tmp_power_state", f"{NEWROOT}/sys/power/state", None, MS_BIND)
@@ -3086,7 +3086,7 @@ def _setup_cgroups_and_selinuxfs(handoff=False):
         else:
             kmsg("failed to bind the zram0 reset shadow")
     shadow_host_seat_uevents(NEWROOT)
-    relabel_root_objects_now(NEWROOT, staged=coldboot_primer_spec())
+    relabel_root_objects_now(NEWROOT, staged=coldboot_label_spec())
     device_state_dst = NEWROOT + DEVICE_STATE_MOUNT
     try:
         device_state_bound = core.is_mount_point(device_state_dst)
@@ -3108,7 +3108,7 @@ def _setup_cgroups_and_selinuxfs(handoff=False):
             else:
                 label = read_label(battery_path)
                 bad = None if label == DEVICE_STATE_LABEL else label
-            settle_host_battery(battery_path, bad or "ok")
+            check_host_battery(battery_path, bad or "ok")
     if device_state_bound and not mount(None, device_state_dst, None, MS_BIND | MS_REMOUNT | MS_RDONLY):
         kmsg(f"RHIZO_MARKER selinuxns=refused reason=device-state-ro-failed path={device_state_dst} "
              f"errno={ctypes.get_errno()}")
@@ -3116,7 +3116,7 @@ def _setup_cgroups_and_selinuxfs(handoff=False):
     if holder:
         selinux_ns.start_view_keeper()
     elif selinux_ns.state()["unshared"]:
-        selinux_ns.start_relabeller(NEWROOT, coldboot_primer_spec(), core.WRITE_PRIMER_SCRIPT,
+        selinux_ns.start_relabeller(NEWROOT, coldboot_label_spec(), core.WRITE_HOST_ENFORCE,
                                          core.RELABELLER_DONE_FD)
     if not pivot_root(NEWROOT,f"{NEWROOT}/oldroot"): kmsg("pivot_root failed"); os._exit(1)
 
@@ -3576,7 +3576,7 @@ def _live_keystore_aliases(mount_point):
             for (a,) in rows if a is not None}
 
 
-def _repair_orphaned_lockstate(mount_point, log):
+def _repair_lockstate(mount_point, log):
     """clear LockSettings spblob state with protector aliases missing from keystore2"""
     system_de = os.path.join(mount_point, "system_de")
     protectors = {}
@@ -3611,24 +3611,24 @@ def _repair_orphaned_lockstate(mount_point, log):
     except (OSError, sqlite3.Error) as e:
         _keymint_unverifiable(os.path.join(mount_point, "misc", "keystore", "persistent.sqlite"), e, log)
         return
-    orphaned, mixed, gone_aliases = [], [], []
+    unbacked, mixed, missing_aliases = [], [], []
     for user, ids in protectors.items():
-        gone = sorted(_PROTECTOR_KEY_ALIAS_PREFIX + format(p, "x") for p in ids
-                      if _PROTECTOR_KEY_ALIAS_PREFIX + format(p, "x") not in live)
-        if not gone:
+        missing = sorted(_PROTECTOR_KEY_ALIAS_PREFIX + format(p, "x") for p in ids
+                         if _PROTECTOR_KEY_ALIAS_PREFIX + format(p, "x") not in live)
+        if not missing:
             continue
-        if len(gone) == len(ids):
-            orphaned.append(user)
-            gone_aliases += gone
+        if len(missing) == len(ids):
+            unbacked.append(user)
+            missing_aliases += missing
         else:
             mixed.append(user)
     if mixed:
         log(f"LockSettings users {', '.join(mixed)} have live and missing protector aliases")
         log(f"RHIZO_MARKER keymint_migration=lockstate-mixed users={','.join(mixed)}")
-    if not orphaned:
+    if not unbacked:
         return
     cleared = []
-    for user in orphaned:
+    for user in unbacked:
         spblob_dir = os.path.join(system_de, user, _SPBLOB_DIRNAME)
         try:
             shutil.rmtree(spblob_dir)
@@ -3636,7 +3636,7 @@ def _repair_orphaned_lockstate(mount_point, log):
         except OSError as e:
             log(f"failed to remove {spblob_dir} ({e})")
     db_removed = _remove_prefixed(os.path.join(mount_point, "system"), _LOCKSETTINGS_DB_PREFIX, log)
-    log(f"LockSettings protector aliases missing from keystore2 ({', '.join(gone_aliases)}), "
+    log(f"LockSettings protector aliases missing from keystore2 ({', '.join(missing_aliases)}), "
         f"spblob removed for users {', '.join(cleared) or '(none)'}, locksettings.db "
         f"{'removed (' + ', '.join(db_removed) + ')' if db_removed else 'absent'}")
     log("RHIZO_MARKER keymint_migration=lockstate-repaired spblob=removed-%d locksettings_db=removed-%d"
@@ -3663,7 +3663,7 @@ def migrate_keystore_for_keymint_persistence(mount_point, log=kmsg):
         _keymint_unverifiable(marker, e, log)
         return
     if stamped == generation:
-        _repair_orphaned_lockstate(mount_point, log)
+        _repair_lockstate(mount_point, log)
         return
     if stamped == _KEYMINT_NO_KEY_STAMP:
         try:
@@ -3674,7 +3674,7 @@ def migrate_keystore_for_keymint_persistence(mount_point, log=kmsg):
             log("RHIZO_MARKER keymint_migration=key-record-failed")
         else:
             log("RHIZO_MARKER keymint_migration=key-recorded")
-        _repair_orphaned_lockstate(mount_point, log)
+        _repair_lockstate(mount_point, log)
         return
     keystore_dir = os.path.join(mount_point, "misc", "keystore")
     removed = _remove_prefixed(keystore_dir, _KEYMINT_WRAPPED_PREFIX, log)

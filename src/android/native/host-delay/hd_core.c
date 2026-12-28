@@ -183,7 +183,7 @@ static struct hd_app* live_app(struct hd_table* t, int32_t pid, bool restart) {
 }
 
 // remove the app that exited earliest
-static void forget_oldest_exited(struct hd_table* t) {
+static void remove_oldest_exited(struct hd_table* t) {
   size_t oldest = t->n;
   for (size_t i = 0; i < t->n; i++)
     if (t->apps[i].exited && (oldest == t->n || t->apps[i].exit_seq < t->apps[oldest].exit_seq))
@@ -246,7 +246,7 @@ bool hd_table_apply(struct hd_table* t, const struct hd_line* l) {
       a->exit_seq = ++t->exit_seq;
       t->n_exited++;
       drop_threads_of(t, l->pid);
-      while (t->n_exited > HD_EXITED_KEEP) forget_oldest_exited(t);
+      while (t->n_exited > HD_EXITED_KEEP) remove_oldest_exited(t);
       return true;
     default:
       return false;

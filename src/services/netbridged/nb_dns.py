@@ -579,7 +579,7 @@ class DnsService(Service):
                 log("NB_DNS_MALFORMED reason=udp-send-error error=%s", e)
             return
         if conn is None or conn.closed:
-            log("NB_DNS_MALFORMED reason=tcp-client-gone")
+            log("NB_DNS_MALFORMED reason=tcp-client-closed")
             return
         try:
             conn.sock.sendall(struct.pack(">H", len(payload)) + payload)

@@ -551,8 +551,8 @@ def disabled_activities(be, pkg):
     return disabled
 
 
-def settled_query_activities_raw(be, deadline_s=180, stable_rounds_needed=2):
-    """return the settled query-activities output"""
+def stable_query_activities_raw(be, deadline_s=180, stable_rounds_needed=2):
+    """return the stable query-activities output"""
     start = time.monotonic()
     prev_pkgs = None
     prev_missing = None
@@ -598,7 +598,7 @@ def settled_query_activities_raw(be, deadline_s=180, stable_rounds_needed=2):
 
 def enumerate_launchable(be):
     """return the launchable activities of installed packages"""
-    raw, settled = settled_query_activities_raw(be)
+    raw, stable = stable_query_activities_raw(be)
     pairs = brief_components(raw)
     by_pkg = {}
     for pkg, act in pairs:
@@ -610,7 +610,7 @@ def enumerate_launchable(be):
             log(f"  drop {pkg}/{act} in the {pkg} disabledComponents ({fq})")
             continue
         filtered.append((pkg, act))
-    return filtered, raw, settled
+    return filtered, raw, stable
 
 
 def pm_list(be, flag):
@@ -1224,10 +1224,10 @@ def reconcile_only(be, dest):
     return 0
 
 
-def reconcile_entries(be, dest, live_pkgs, settled, work):
+def reconcile_entries(be, dest, live_pkgs, stable, work):
     """remove the desktop entries of packages absent from live_pkgs or in HIDDEN_PACKAGES"""
-    if not settled:
-        log("  settled is false, nothing removed")
+    if not stable:
+        log("  stable is false, nothing removed")
         return []
     if not live_pkgs:
         log("  live_pkgs is empty, nothing removed")
@@ -1237,7 +1237,7 @@ def reconcile_entries(be, dest, live_pkgs, settled, work):
         "[ -f \"$f\" ] || continue; "
         "printf '%s\\t%s\\n' \"$f\" \"$(sed -n 's/^X-Rhizo-Package=//p' \"$f\" | head -1)\"; "
         "done")
-    gone_pkgs, unmarked = {}, 0
+    removed_pkgs, unmarked = {}, 0
     for line in listing.splitlines():
         path, tab, pkg = line.partition("\t")
         if not tab or not path.endswith(".desktop"):
@@ -1250,27 +1250,27 @@ def reconcile_entries(be, dest, live_pkgs, settled, work):
             log(f"  {path} X-Rhizo-Package={pkg!r} does not match PKG_RE")
             continue
         if pkg not in live_pkgs or pkg in HIDDEN_PACKAGES:
-            gone_pkgs[pkg] = path
+            removed_pkgs[pkg] = path
     if unmarked:
         log(f"  {unmarked} rhizo-*.desktop files without X-Rhizo-Package=")
-    if not gone_pkgs:
+    if not removed_pkgs:
         return []
 
     globs = " ".join(f"{shlex.quote(path)} {shlex.quote(dest.metainfo_file(pkg))} "
                      f"{shlex.quote(dest.icons)}/*/apps/rhizo-{pkg}.png"
-                     for pkg, path in sorted(gone_pkgs.items()))
-    gone = be.host_sh(f"for f in {globs}; do [ -f \"$f\" ] || continue; "
-                      "rm -f \"$f\" && printf '%s\\n' \"$f\"; done")
-    for path in gone.splitlines():
+                     for pkg, path in sorted(removed_pkgs.items()))
+    removed_files = be.host_sh(f"for f in {globs}; do [ -f \"$f\" ] || continue; "
+                               "rm -f \"$f\" && printf '%s\\n' \"$f\"; done")
+    for path in removed_files.splitlines():
         if path.strip():
             log(f"  removed {path.strip()}")
 
-    names = {f"rhizo-{pkg}.desktop" for pkg in gone_pkgs}
+    names = {f"rhizo-{pkg}.desktop" for pkg in removed_pkgs}
     with mimeapps_lock(be, dest):
         existing, ok = read_mimeapps(be, dest)
         if not ok:
             log(f"  read_mimeapps failed with {sorted(names)} in {dest.mimeapps}")
-            return sorted(gone_pkgs)
+            return sorted(removed_pkgs)
         text, dropped = strip_mimeapps_entries(existing, names)
         if dropped:
             if write_mimeapps(be, dest, work, text):
@@ -1278,7 +1278,7 @@ def reconcile_entries(be, dest, live_pkgs, settled, work):
                     log(f"  removed {dest.mimeapps} line {line!r}")
             else:
                 log(f"  failed to write {dest.mimeapps} without {sorted(names)}")
-    return sorted(gone_pkgs)
+    return sorted(removed_pkgs)
 
 
 def resolve_apk_all(be):
@@ -1454,8 +1454,8 @@ def synthesize_entry(be, dest, work, pkg, act, mime_types, is_third_party, devpa
             else:
                 icon_notes.append(
                     f"failed to write {target} (from {rasters[size][1]})")
-    stale = [dest.icon(f"rhizo-{pkg}", s) for s in STANDARD_ICON_SIZES if s not in icon_sizes]
-    be.host_sh("rm -f -- " + " ".join(shlex.quote(p) for p in stale))
+    unused = [dest.icon(f"rhizo-{pkg}", s) for s in STANDARD_ICON_SIZES if s not in icon_sizes]
+    be.host_sh("rm -f -- " + " ".join(shlex.quote(p) for p in unused))
     icon_name = f"rhizo-{pkg}" if icon_sizes else GENERIC_ICON
     icon_note = "; ".join(icon_notes)
 
@@ -1507,14 +1507,14 @@ def sync_apps(be, dest, manifest_path, min_apps, cache_path=CACHE_PATH, claims_p
     cache_hits = 0
     log(f"fingerprint {fingerprint!r} has {len(cache)} cached package verdicts")
 
-    pairs, raw, settled = enumerate_launchable(be)
+    pairs, raw, stable = enumerate_launchable(be)
     log(f"query-activities output\n{raw}")
     pairs = [p for p in pairs if p[0] not in HIDDEN_PACKAGES]
     if not pairs:
         log("no launchable pkg/activity pairs in query-activities")
         return {}, False
-    if not settled:
-        log("query-activities did not settle")
+    if not stable:
+        log("query-activities output did not stabilize")
         failures += 1
     log(f"{len(pairs)} launchable activities {pairs}")
 
@@ -1575,7 +1575,7 @@ def sync_apps(be, dest, manifest_path, min_apps, cache_path=CACHE_PATH, claims_p
             failures += 1
 
         live_now = installed_packages(be)[0] if every_pkg is not None else None
-        removed = reconcile_entries(be, dest, live_now, settled, work)
+        removed = reconcile_entries(be, dest, live_now, stable, work)
 
         ok, detail = be.refresh_desktop_db(dest.applications)
         log("  " + detail)
@@ -1585,7 +1585,7 @@ def sync_apps(be, dest, manifest_path, min_apps, cache_path=CACHE_PATH, claims_p
     manifest = {
         "apps": apps,
         "query_activities_raw": raw,
-        "settled": settled,
+        "stable": stable,
         "mimeapps_defaults": defaults,
         "removed": removed,
     }
@@ -1703,7 +1703,7 @@ def read_queue(queue_path, offset):
     return lines, offset + end
 
 
-def drain_queue(be, dest, queue_path, state_path, alive, wait,
+def drain_queue(be, dest, queue_path, state_path, running, wait,
                 map_deadline_s=PACKAGE_MAP_DEADLINE_S):
     """sync each package in the appwatch queue"""
     try:
@@ -1738,7 +1738,7 @@ def drain_queue(be, dest, queue_path, state_path, alive, wait,
             with open(state_path + ".tmp", "w") as fh:
                 fh.write(f"{offset}\n")
             os.replace(state_path + ".tmp", state_path)
-            if not alive():
+            if not running():
                 more, _ = read_queue(queue_path, offset)
                 if not more:
                     return synced, ignored, failed
@@ -1758,17 +1758,17 @@ def pid_waiter(pid):
     except ProcessLookupError:
         return (lambda: False), sleep_wait
 
-    def alive():
+    def running():
         """return whether the pid has not exited"""
         return not select.select([pidfd], [], [], 0)[0]
 
     def wait(s):
         """wait for the pid's exit or s seconds"""
-        if alive():
+        if running():
             select.select([pidfd], [], [], s)
         else:
             sleep_wait(s)
-    return alive, wait
+    return running, wait
 
 
 def drain_waiter(while_pid):
@@ -1818,8 +1818,8 @@ def main():
     if args.drain_queue:
         if not args.queue_state:
             ap.error("--drain-queue without --queue-state")
-        alive, wait = drain_waiter(args.while_pid)
-        synced, ignored, failed = drain_queue(be, dest, args.drain_queue, args.queue_state, alive, wait)
+        running, wait = drain_waiter(args.while_pid)
+        synced, ignored, failed = drain_queue(be, dest, args.drain_queue, args.queue_state, running, wait)
         log(f"queue drained synced={len(synced)} {synced} ignored={len(ignored)} "
             f"failed={len(failed)} {failed}")
         return 1 if failed else 0

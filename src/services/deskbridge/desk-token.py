@@ -92,7 +92,7 @@ def browser_holders(args):
     return [p for p in re.split(r"[;\s]+", out.strip()) if p]
 
 
-def settled(held, want):
+def grants_match(held, want):
     """return whether held matches want for each grant"""
     return all(held[k] == want[k] or (k == "browser" and held[k] == "other") for k in want)
 
@@ -137,7 +137,7 @@ def set_grants(args, want):
     while True:
         rc, out = probe(args, grant_commands(want, browser_holders(args)), 30)
         held = held_grants(args)
-        if settled(held, want):
+        if grants_match(held, want):
             log("RHIZO_DESK_BRIDGE_GRANTS %s" % " ".join(
                 "%s=%s" % (k, "user-chosen" if held[k] == "other" else "on" if want[k] else "off")
                 for k in sorted(want)))

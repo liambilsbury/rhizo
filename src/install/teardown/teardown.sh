@@ -1042,9 +1042,9 @@ fi
 
 # stop the rhizo payload processes
 stop_payload_processes() {
-  local -a markers=(/run/rhizo-host-primer.py /usr/lib/rhizo/rhizo-avc-capture.sh /root/rhizo-avc-capture.sh /usr/lib/rhizo/launcher3.py /root/launcher3.py)
+  local -a markers=(/run/rhizo-host-enforce.py /usr/lib/rhizo/rhizo-avc-capture.sh /root/rhizo-avc-capture.sh /usr/lib/rhizo/launcher3.py /root/launcher3.py)
   local -a pids argv
-  local sig d pid m st pgrp p alive stopped=""
+  local sig d pid m st pgrp p running_left stopped=""
   for sig in TERM KILL; do
     pids=()
     for d in /proc/[0-9]*; do
@@ -1064,12 +1064,12 @@ stop_payload_processes() {
       kill -s "$sig" "$pid" 2>/dev/null
     done
     for _ in $(seq 1 50); do
-      alive=0
+      running_left=0
       for p in "${pids[@]}"; do
         st=$(cat "/proc/$p/stat" 2>/dev/null) || continue
-        [[ "${st##*) }" == Z* ]] || { alive=1; break; }
+        [[ "${st##*) }" == Z* ]] || { running_left=1; break; }
       done
-      (( alive )) || break
+      (( running_left )) || break
       sleep 0.1
     done
   done

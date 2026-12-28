@@ -474,7 +474,7 @@ class WifiMirror:
             self._poll_at = None
 
     def _note_reachability(self, desired, kind, seq_before):
-        """call _write_state for the applied SSID when online flips"""
+        """call _write_state for the applied SSID when online changes"""
         a = self.applied
         if a is None or not a[0] or a[:3] != desired[:3]:
             return

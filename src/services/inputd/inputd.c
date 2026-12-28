@@ -233,8 +233,8 @@ static int fdstore(const char *name, int fd)
 	return sd_notify_fd(text, fd);
 }
 
-// adopt the LISTEN_FDS listener and cuse fds
-static void adopt_stored(int *listener, int *cuse)
+// take the LISTEN_FDS listener and cuse fds
+static void take_stored_fds(int *listener, int *cuse)
 {
 	const char *pid = getenv("LISTEN_PID"), *n = getenv("LISTEN_FDS"), *names = getenv("LISTEN_FDNAMES");
 	char buf[512], *save = NULL;
@@ -254,7 +254,7 @@ static void adopt_stored(int *listener, int *cuse)
 		else
 			close(fd);
 	}
-	rz_log("RHIZO_MARKER input_owner=adopted listener=%s cuse=%s", *listener >= 0 ? "yes" : "no",
+	rz_log("RHIZO_MARKER input_owner=restored listener=%s cuse=%s", *listener >= 0 ? "yes" : "no",
 	       *cuse >= 0 ? "yes" : "no");
 	unsetenv("LISTEN_PID");
 	unsetenv("LISTEN_FDS");
@@ -1450,7 +1450,7 @@ static int run_uhid(const char *sup_path, int no_seccomp)
 		}
 		exit_if_kernel_after_load();
 		if (pf[1 + MAX_HANDLES].revents) {
-			rz_log("RHIZO_MARKER input_owner=failed reason=supervisor-gone");
+			rz_log("RHIZO_MARKER input_owner=failed reason=supervisor-exited");
 			return 1;
 		}
 		for (int i = 0; i < MAX_HANDLES; i++) {
@@ -1597,7 +1597,7 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		int listener = -1, channel = -1;
-		adopt_stored(&listener, &channel);
+		take_stored_fds(&listener, &channel);
 		load_state();
 		if (channel < 0) {
 			channel = cuse_open_init(cuse, cuse_fd);

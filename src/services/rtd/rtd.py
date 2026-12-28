@@ -31,7 +31,7 @@ FRAME_PERIOD_STEPS = 4
 FRAME_PERIOD_MAX_TARGETS = 4
 REAPPLY_RUNTIME_DELTA = 0.10
 REAPPLY_MIN_INTERVAL_S = 0.100
-SWEEP_INTERVAL_S = 1.0
+RESCAN_INTERVAL_S = 1.0
 STATUS_WRITE_INTERVAL_S = 0.5
 DRAIN_PASSES_MAX = 64
 HISTORY_MAX = 16
@@ -42,16 +42,16 @@ SELF_RESERVE_PERIOD_NS = int(REAPPLY_MIN_INTERVAL_S * 1_000_000_000)
 
 DEFAULT_SOCKET = "/run/rhizo-rt/rtd"
 DEFAULT_STATUS_PATH = "/run/rhizo-rtd/status.json"
-CARVE_RECORD_NAME = "carve.json"
+QUOTA_RECORD_NAME = "quotas.json"
 
 CGROUP_FS = "/sys/fs/cgroup"
 INIT_CGROUP_LEAF = "init"
 UNIT_CGROUP_CHILD = "android"
 TENANT_JOINT_CAP = 0.9
-CARVE_STEP_BW = 0.05
-CARVE_RAISE_MIN_S = 10.0
+DEDUCT_STEP_BW = 0.05
+QUOTA_RAISE_MIN_S = 10.0
 CPU_MAX_MIN_QUOTA_US = 1000
-CARVE_EPS = 1e-9
+BW_EPS = 1e-9
 RECLAIM_OVERRUN_MARGIN = 0.02
 DEMAND_LOG_MIN_S = 10.0
 HARD_PERIOD_NS = 2_000_000
@@ -211,13 +211,13 @@ DL_RUNTIME_MIN_NS = 1 << 10
 PERIOD_MAX_PATH = "/proc/sys/kernel/sched_deadline_period_max_us"
 
 
-def park_period_ns(path=PERIOD_MAX_PATH):
+def max_period_ns(path=PERIOD_MAX_PATH):
     """return sched_deadline_period_max_us x 1000"""
     with open(path, "rb", buffering=0) as f:
         return int(f.read().strip()) * 1000
 
 
-def parked_bw_units(period_ns):
+def min_bw_units(period_ns):
     """convert the minimum runtime to bandwidth units"""
     return (DL_RUNTIME_MIN_NS << 20) // period_ns
 
@@ -225,7 +225,7 @@ def parked_bw_units(period_ns):
 def revoke_to_prior(tid, policy, nice, priority=0):
     """restore a thread to the prior policy, nice and priority"""
     try:
-        period = park_period_ns()
+        period = max_period_ns()
     except (OSError, ValueError) as e:
         log("tid=%d failed to read %s (%s)" % (tid, PERIOD_MAX_PATH, e))
         return False, getattr(e, "errno", 0) or 22
@@ -387,30 +387,30 @@ def plan_slices(tenants, budgets_cap_bw, contain_cap_bw):
     return out
 
 
-def quantize_carve(reserved_bw):
-    """round the carve up in CARVE_STEP_BW steps"""
-    return math.ceil(reserved_bw / CARVE_STEP_BW - CARVE_EPS) * CARVE_STEP_BW if reserved_bw > CARVE_EPS else 0.0
+def round_up_bw(reserved_bw):
+    """round reserved_bw up in DEDUCT_STEP_BW steps"""
+    return math.ceil(reserved_bw / DEDUCT_STEP_BW - BW_EPS) * DEDUCT_STEP_BW if reserved_bw > BW_EPS else 0.0
 
 
-def next_carve(carve_bw, reserved_bw, last_raise_s, now_s, max_carve_bw):
-    """return the carve to write"""
-    need = quantize_carve(reserved_bw)
-    ceiling = max(max_carve_bw, reserved_bw)
-    if reserved_bw > carve_bw + CARVE_EPS:
-        return min(need + CARVE_STEP_BW, ceiling)
-    if carve_bw <= CARVE_EPS or now_s - last_raise_s < CARVE_RAISE_MIN_S:
+def next_deducted_bw(deducted_bw, reserved_bw, last_raise_s, now_s, max_deducted_bw):
+    """return the bandwidth to take from cpu.max, or None"""
+    need = round_up_bw(reserved_bw)
+    ceiling = max(max_deducted_bw, reserved_bw)
+    if reserved_bw > deducted_bw + BW_EPS:
+        return min(need + DEDUCT_STEP_BW, ceiling)
+    if deducted_bw <= BW_EPS or now_s - last_raise_s < QUOTA_RAISE_MIN_S:
         return None
-    if reserved_bw <= CARVE_EPS:
+    if reserved_bw <= BW_EPS:
         return 0.0
-    if carve_bw - need >= 2 * CARVE_STEP_BW - CARVE_EPS:
-        return min(need + CARVE_STEP_BW, ceiling)
+    if deducted_bw - need >= 2 * DEDUCT_STEP_BW - BW_EPS:
+        return min(need + DEDUCT_STEP_BW, ceiling)
     return None
 
 
-def carve_quota_us(configured, carve_bw):
-    """return the cpu.max quota with the carve removed"""
+def reduced_quota_us(configured, deducted_bw):
+    """return the cpu.max quota without deducted_bw"""
     quota, period = configured
-    return min(quota, max(CPU_MAX_MIN_QUOTA_US, quota - math.ceil(carve_bw * period - 1e-6)))
+    return min(quota, max(CPU_MAX_MIN_QUOTA_US, quota - math.ceil(deducted_bw * period - 1e-6)))
 
 
 def ceiling_cgroup(init_cgroup):
@@ -835,7 +835,7 @@ class Session:
         """return the period to grant for the session's frame interval"""
         return frame_period_ns(self.frame_interval, self.period_ns)
 
-    def forget_thread(self, tid):
+    def drop_thread(self, tid):
         """delete tid from frame_cpu and report_schedstat"""
         self.frame_cpu.pop(tid, None)
         self.report_schedstat.pop(tid, None)
@@ -882,23 +882,23 @@ class Tenant:
         self.key = cgroup if cgroup is not None else "ns-%s" % ns_ino
 
 
-class CarveState:
-    __slots__ = ("configured", "written", "carve_bw", "last_raise", "read_error")
+class QuotaState:
+    __slots__ = ("configured", "written", "deducted_bw", "last_raise", "read_error")
 
     def __init__(self):
-        """set the carve state fields"""
+        """set the QuotaState fields"""
         self.configured = None
         self.written = None
-        self.carve_bw = 0.0
+        self.deducted_bw = 0.0
         self.last_raise = -math.inf
         self.read_error = None
 
 
-class CarveBook:
-    """carve-out of tenant cpu.max quotas"""
+class QuotaTable:
+    """bandwidth taken from tenant cpu.max quotas"""
 
     def __init__(self, cgroup_fs, record_path, log_fn=log):
-        """set the carve book fields"""
+        """set the QuotaTable fields"""
         self.cgroup_fs = cgroup_fs
         self.record_path = record_path
         self.log = log_fn
@@ -919,10 +919,10 @@ class CarveBook:
             return None, str(exc)
 
     def _persist(self):
-        """write the carve and grant records to the record file"""
-        carve = {key: {"configured": format_cpu_max(st.configured), "written": format_cpu_max(st.written)}
+        """write the cpu.max and grant records to the record file"""
+        quotas = {key: {"configured": format_cpu_max(st.configured), "written": format_cpu_max(st.written)}
                  for key, st in self.states.items() if st.written is not None}
-        record = {"carve": carve, "grants": self.grant_records}
+        record = {"quotas": quotas, "grants": self.grant_records}
         try:
             write_status_atomic(self.record_path, record)
         except OSError as exc:
@@ -936,21 +936,21 @@ class CarveBook:
 
     def sync(self, key):
         """read the live cpu.max of a tenant"""
-        st = self.states.setdefault(key, CarveState())
+        st = self.states.setdefault(key, QuotaState())
         live, error = self._read(key)
         if error is not None and error != st.read_error:
-            self.log("carve: tenant=%s failed to read cpu.max (%s)" % (key, error))
+            self.log("tenant=%s failed to read cpu.max (%s)" % (key, error))
         st.read_error = error
         if live is None:
             changed = st.written is not None
-            st.configured, st.written, st.carve_bw = None, None, 0.0
+            st.configured, st.written, st.deducted_bw = None, None, 0.0
             if changed:
                 self._persist()
             return st
         if st.written is not None and live != st.written:
-            self.log("carve: tenant=%s live=%s written=%s configured=live"
+            self.log("tenant=%s live=%s written=%s configured=live"
                      % (key, format_cpu_max(live), format_cpu_max(st.written)))
-            st.written, st.carve_bw = None, 0.0
+            st.written, st.deducted_bw = None, 0.0
             self._persist()
         if st.written is None:
             st.configured = live
@@ -966,29 +966,29 @@ class CarveBook:
         st = self.states.get(key)
         return tenant_weight(st.configured if st is not None else None, cpus)
 
-    def _max_carve(self, st):
+    def _max_deducted(self, st):
         """return TENANT_JOINT_CAP x the configured weight of a cgroup"""
         return TENANT_JOINT_CAP * tenant_weight(st.configured, 0)
 
     def _write(self, key, st, target_bw, reserved_bw, now):
         """write the cgroup's cpu.max for a target bandwidth"""
         period = st.configured[1]
-        new = (carve_quota_us(st.configured, target_bw), period) if target_bw > CARVE_EPS else st.configured
+        new = (reduced_quota_us(st.configured, target_bw), period) if target_bw > BW_EPS else st.configured
         try:
             write_cgroup_file(self._path(key), format_cpu_max(new))
         except OSError as exc:
-            self.log("carve: tenant=%s failed to write cpu.max=%s (%s)" % (key, format_cpu_max(new), exc))
+            self.log("tenant=%s failed to write cpu.max=%s (%s)" % (key, format_cpu_max(new), exc))
             return False
-        if target_bw < st.carve_bw:
+        if target_bw < st.deducted_bw:
             st.last_raise = now
-        st.carve_bw = target_bw
-        if target_bw > CARVE_EPS:
+        st.deducted_bw = target_bw
+        if target_bw > BW_EPS:
             st.written = new
-            self.log("carve: tenant=%s reserved=%.6f cpu.max=%s configured=%s"
+            self.log("tenant=%s reserved=%.6f cpu.max=%s configured=%s"
                      % (key, reserved_bw, format_cpu_max(new), format_cpu_max(st.configured)))
         else:
             st.written = None
-            self.log("carve-restore: tenant=%s cpu.max=%s" % (key, format_cpu_max(new)))
+            self.log("restored tenant=%s cpu.max=%s" % (key, format_cpu_max(new)))
         self._persist()
         return True
 
@@ -997,20 +997,20 @@ class CarveBook:
         if not self.capped(key):
             return True
         st = self.states[key]
-        if reserved_bw <= st.carve_bw + CARVE_EPS:
+        if reserved_bw <= st.deducted_bw + BW_EPS:
             return True
         st = self.sync(key)
         if not self.capped(key):
             return True
-        target = next_carve(st.carve_bw, reserved_bw, st.last_raise, now, self._max_carve(st))
+        target = next_deducted_bw(st.deducted_bw, reserved_bw, st.last_raise, now, self._max_deducted(st))
         return target is None or self._write(key, st, target, reserved_bw, now)
 
-    def settle(self, key, reserved_bw, now, check_live=False):
+    def raise_quota(self, key, reserved_bw, now, check_live=False):
         """raise the cpu.max quota"""
         st = self.sync(key) if check_live else self.states.get(key)
         if st is None or not self.capped(key):
             return
-        target = next_carve(st.carve_bw, reserved_bw, st.last_raise, now, self._max_carve(st))
+        target = next_deducted_bw(st.deducted_bw, reserved_bw, st.last_raise, now, self._max_deducted(st))
         if target is not None:
             self._write(key, st, target, reserved_bw, now)
 
@@ -1022,31 +1022,31 @@ class CarveBook:
         wrote = False
         live, error = self._read(key)
         if live is None and error is None:
-            self.log("carve-restore: tenant=%s cpu.max not found" % key)
+            self.log("skipped the restore of tenant=%s, cpu.max not found" % key)
         elif live is None:
-            self.log("carve-restore: tenant=%s failed to read cpu.max (%s)" % (key, error))
+            self.log("skipped the restore of tenant=%s, failed to read cpu.max (%s)" % (key, error))
         elif live != st.written:
-            self.log("carve-restore: tenant=%s skipped live=%s written=%s"
+            self.log("skipped the restore of tenant=%s live=%s written=%s"
                      % (key, format_cpu_max(live), format_cpu_max(st.written)))
         else:
             try:
                 write_cgroup_file(self._path(key), format_cpu_max(st.configured))
                 wrote = True
-                self.log("carve-restore: tenant=%s cpu.max=%s" % (key, format_cpu_max(st.configured)))
+                self.log("restored tenant=%s cpu.max=%s" % (key, format_cpu_max(st.configured)))
             except OSError as exc:
-                self.log("carve-restore: tenant=%s failed to write cpu.max=%s (%s)"
+                self.log("failed to restore tenant=%s cpu.max=%s (%s)"
                          % (key, format_cpu_max(st.configured), exc))
-        st.written, st.carve_bw = None, 0.0
+        st.written, st.deducted_bw = None, 0.0
         self._persist()
         return wrote
 
     def release(self, key):
-        """restore a cgroup's cpu.max and delete the cgroup's carve state"""
+        """restore a cgroup's cpu.max and delete the QuotaState"""
         self.restore(key)
         self.states.pop(key, None)
 
     def restore_all(self):
-        """restore the cpu.max of each carved cgroup"""
+        """restore the cpu.max of each cgroup in states"""
         for key in list(self.states):
             self.restore(key)
 
@@ -1058,21 +1058,21 @@ class CarveBook:
         except FileNotFoundError:
             return
         except (OSError, ValueError) as exc:
-            self.log("carve: failed to read %s (%s)" % (self.record_path, exc))
+            self.log("failed to read %s (%s)" % (self.record_path, exc))
             return
-        carve_rec, grants = (record.get("carve", {}), record.get("grants", [])) if (
-            "carve" in record or "grants" in record) else (record, [])
+        quota_rec, grants = (record.get("quotas", {}), record.get("grants", [])) if (
+            "quotas" in record or "grants" in record) else (record, [])
         revoked = skipped = restored = 0
         if grants and revoke_grants is not None:
             revoked, skipped = revoke_grants(grants)
         loaded = []
-        for key, rec in carve_rec.items():
+        for key, rec in quota_rec.items():
             try:
                 written, configured = parse_cpu_max(rec["written"]), parse_cpu_max(rec["configured"])
             except (KeyError, TypeError, ValueError) as exc:
-                self.log("carve: failed to parse record tenant=%s %r (%s)" % (key, rec, exc))
+                self.log("failed to parse record tenant=%s %r (%s)" % (key, rec, exc))
                 continue
-            st = CarveState()
+            st = QuotaState()
             st.configured, st.written = configured, written
             self.states[key] = st
             loaded.append(key)
@@ -1082,7 +1082,7 @@ class CarveBook:
             self.states.pop(key, None)
         self.grant_records = []
         self._persist()
-        if grants or carve_rec:
+        if grants or quota_rec:
             self.log("recover revoked=%d skipped=%d restored=%d" % (revoked, skipped, restored))
 
 
@@ -1122,7 +1122,7 @@ class Daemon:
         self.identity = {}
         self._last_apply = {}
         self._next_conn_id = 1
-        self._last_sweep = clock()
+        self._last_rescan = clock()
         self.sel = selectors.DefaultSelector()
         self.contain_enabled = contain_enabled
         self.contain_cap_percent = contain_cap_percent
@@ -1131,7 +1131,7 @@ class Daemon:
         self.contain_period_ns = contain_period_ns
         self.contained = {}
         self.contain_grants = {}
-        self.carve = CarveBook(cgroup_fs, os.path.join(os.path.dirname(status_path), CARVE_RECORD_NAME))
+        self.quotas = QuotaTable(cgroup_fs, os.path.join(os.path.dirname(status_path), QUOTA_RECORD_NAME))
         self.tenant_table = {}
         self.grant_tenant = {}
         self.dl_cpu_ns = {}
@@ -1240,9 +1240,9 @@ class Daemon:
         self.tenant_table = table
         live = {t.cgroup for t in table.values() if t.cgroup is not None}
         for cgroup in sorted(live):
-            self.carve.sync(cgroup)
-        for key in [k for k in self.carve.states if k not in live]:
-            self.carve.release(key)
+            self.quotas.sync(cgroup)
+        for key in [k for k in self.quotas.states if k not in live]:
+            self.quotas.release(key)
 
     def tenant_of_ino(self, ino):
         """return the tenant of a namespace inode"""
@@ -1258,7 +1258,7 @@ class Daemon:
 
     def slices(self):
         """return the cap slice of each tenant"""
-        weights = {key: (self.carve.configured_weight(key, self.cpus), self.carve.capped(key))
+        weights = {key: (self.quotas.configured_weight(key, self.cpus), self.quotas.capped(key))
                    for key in self.tenants_now()}
         return plan_slices(weights, self.cap_bw, self.contain_cap_bw)
 
@@ -1267,12 +1267,12 @@ class Daemon:
         slices = self.slices()
         out = {}
         for key, tenant in self.tenants_now().items():
-            st = self.carve.states.get(key)
+            st = self.quotas.states.get(key)
             budgets, contain = slices.get(key, (0.0, 0.0))
             last = self.demand_last.get(key, {})
             out[key] = {
                 "ns_ino": tenant.ns_ino,
-                "weight": self.carve.configured_weight(key, self.cpus),
+                "weight": self.quotas.configured_weight(key, self.cpus),
                 "slice_budgets": budgets, "slice_contain": contain,
                 "reserved_bw": self.reserved_bw(key),
                 "cpu_max_configured": format_cpu_max(st.configured) if st is not None and st.configured else None,
@@ -1306,7 +1306,7 @@ class Daemon:
                 "p50": percentile(reqs, 0.5) if reqs else 0.0, "p95": percentile(reqs, 0.95) if reqs else 0.0,
                 "max": max(reqs) if reqs else 0.0, "samples": len(reqs), "window_s": window_s,
                 "windows": self.demand_last.get(key, {}).get("windows", 0) + 1}
-            if not plans or not self.carve.capped(key) or any(r <= sl + CARVE_EPS for r, sl in plans):
+            if not plans or not self.quotas.capped(key) or any(r <= sl + BW_EPS for r, sl in plans):
                 continue
             self.demand_over[key] = self.demand_over.get(key, 0) + 1
             if now - self.demand_logged.get(key, -math.inf) >= DEMAND_LOG_MIN_S:
@@ -1332,10 +1332,10 @@ class Daemon:
             del self.reclaim_revoked[key]
             self.reclaim_retry.pop(key, None)
         for key in list(self.reclaim_check):
-            if key not in live or not self.carve.capped(key):
+            if key not in live or not self.quotas.capped(key):
                 del self.reclaim_check[key]
         for key in sorted(live, key=str):
-            if not self.carve.capped(key):
+            if not self.quotas.capped(key):
                 continue
             used_ns, reserved = self.dl_cpu_ns.get(key, 0), self.reserved_bw(key)
             prev = self.reclaim_check.get(key)
@@ -1411,12 +1411,12 @@ class Daemon:
         return out + list(ahead)
 
     def _sync_record(self):
-        """call carve.set_grants with _grant_records()"""
-        self.carve.set_grants(self._grant_records())
+        """call quotas.set_grants with _grant_records()"""
+        self.quotas.set_grants(self._grant_records())
 
     def _record_ahead(self, rec):
-        """call carve.set_grants with _grant_records() and rec"""
-        self.carve.set_grants(self._grant_records([rec]))
+        """call quotas.set_grants with _grant_records() and rec"""
+        self.quotas.set_grants(self._grant_records([rec]))
 
     def _recover_grants(self, records):
         """revoke each recorded grant"""
@@ -1452,11 +1452,11 @@ class Daemon:
             revoked += 1
         return revoked, skipped
 
-    def _carve_ahead(self, tenant, desired, held, now):
-        """call carve.ensure with the tenant bandwidth at the batch peak"""
+    def _deduct_ahead(self, tenant, desired, held, now):
+        """call quotas.ensure with the tenant bandwidth at the batch peak"""
         peak = sum(max(held.get(tid, 0.0), bandwidth(*d)) for tid, d in desired.items())
         others = self.reserved_bw(tenant) - sum(held.get(tid, 0.0) for tid in desired)
-        self.carve.ensure(tenant, others + peak, now)
+        self.quotas.ensure(tenant, others + peak, now)
 
     def _reserve_self(self):
         """call reserve_self for the rhizo-rtd pid"""
@@ -1622,7 +1622,7 @@ class Daemon:
                 continue
             ident = (s.host_tgid, s.uid, self.view.start_time(host_tid))
             if host_tid in self.identity and self.identity[host_tid] != ident:
-                self._forget(host_tid)
+                self._drop_thread(host_tid)
             self.identity[host_tid] = ident
             comm = self.view.comm(host_tid)
             if host_tid in self.grants:
@@ -1673,7 +1673,7 @@ class Daemon:
         for tid in [tid for tid, th in s.threads.items() if th.ns_tid not in wanted_ns]:
             del s.threads[tid]
             s.held.pop(tid, None)
-            s.forget_thread(tid)
+            s.drop_thread(tid)
         have_ns = {th.ns_tid for th in s.threads.values()}
         self._register_tids(c, s, sorted(wanted_ns - have_ns))
         self.tick()
@@ -1766,7 +1766,7 @@ class Daemon:
         have = (self.view.tgid_of(host_tid), self.view.real_uid(host_tid), self.view.start_time(host_tid))
         return want is not None and have == want
 
-    def _forget(self, host_tid):
+    def _drop_thread(self, host_tid):
         """drop the thread's session and grant records"""
         log("tid(host)=%d is no longer the thread registered under it, dropping it" % host_tid)
         for c in self.connections.values():
@@ -1774,7 +1774,7 @@ class Daemon:
                 s.threads.pop(host_tid, None)
                 s.held.pop(host_tid, None)
                 s.helpers.pop(host_tid, None)
-                s.forget_thread(host_tid)
+                s.drop_thread(host_tid)
         self.grants.pop(host_tid, None)
         self.grant_tenant.pop(host_tid, None)
         self.contained.pop(host_tid, None)
@@ -1785,7 +1785,7 @@ class Daemon:
     def _grant(self, host_tid, runtime_ns, period_ns, tenant=None):
         """grant a deadline reservation to a thread"""
         if not self._same_thread(host_tid):
-            self._forget(host_tid)
+            self._drop_thread(host_tid)
             return
         if host_tid in self.grants:
             prior, ns_tid = self.grants[host_tid][2], None
@@ -1796,8 +1796,8 @@ class Daemon:
         who = ns_tid if ns_tid is not None else host_tid
         held = bandwidth(*self.grants[host_tid][:2]) if host_tid in self.grants else 0.0
         need = self.reserved_bw(tenant) - held + bandwidth(runtime_ns, period_ns)
-        if not self.carve.ensure(tenant, need, self.clock()):
-            refuse_tid(self.refusals, who, "-", "carve.ensure failed for tenant %s runtime=%r period=%r"
+        if not self.quotas.ensure(tenant, need, self.clock()):
+            refuse_tid(self.refusals, who, "-", "quotas.ensure failed for tenant %s runtime=%r period=%r"
                        % (tenant, runtime_ns, period_ns))
             return
         if host_tid not in self.grants:
@@ -1819,7 +1819,7 @@ class Daemon:
     def _revoke(self, host_tid):
         """revoke a thread's grant"""
         if not self._same_thread(host_tid):
-            self._forget(host_tid)
+            self._drop_thread(host_tid)
             return
         _rt, _period, prior = self.grants[host_tid]
         name, nice = prior.split(":")
@@ -1864,7 +1864,7 @@ class Daemon:
                 self.contained[tid] = ContainedThread(tid, self.view.comm(tid), policy, priority, tenant)
             self._contain_pool_siblings(tids)
         for tid in [t for t in self.contained if not self._same_thread(t)]:
-            self._forget(tid)
+            self._drop_thread(tid)
 
     def _contain_pool_siblings(self, tids):
         """register the binder pool siblings of contained threads"""
@@ -1950,13 +1950,13 @@ class Daemon:
     def _grant_contain(self, host_tid, runtime_ns, period_ns):
         """grant a contained reservation to a thread"""
         if not self._same_thread(host_tid):
-            self._forget(host_tid)
+            self._drop_thread(host_tid)
             return
         tenant = self._contain_tenant(host_tid)
         held = bandwidth(*self.contain_grants[host_tid]) if host_tid in self.contain_grants else 0.0
         need = self.reserved_bw(tenant) - held + bandwidth(runtime_ns, period_ns)
-        if not self.carve.ensure(tenant, need, self.clock()):
-            refuse_tid(self.refusals, host_tid, "contain", "carve.ensure failed for tenant %s runtime=%r period=%r" % (tenant, runtime_ns, period_ns))
+        if not self.quotas.ensure(tenant, need, self.clock()):
+            refuse_tid(self.refusals, host_tid, "contain", "quotas.ensure failed for tenant %s runtime=%r period=%r" % (tenant, runtime_ns, period_ns))
             return
         ct = self.contained.get(host_tid)
         if host_tid not in self.contain_grants and ct is not None:
@@ -1976,7 +1976,7 @@ class Daemon:
     def _revoke_contain(self, host_tid):
         """revoke a contained thread's grant"""
         if not self._same_thread(host_tid):
-            self._forget(host_tid)
+            self._drop_thread(host_tid)
             return
         ct = self.contained.get(host_tid)
         if ct is None:
@@ -2007,7 +2007,7 @@ class Daemon:
         held = {tid: bandwidth(*self.contain_grants[tid]) for tid in todo if tid in self.contain_grants}
         order = sorted(todo, key=lambda tid: bandwidth(*todo[tid]) - held.get(tid, 0.0))
         if any(bandwidth(*todo[tid]) > held.get(tid, 0.0) for tid in order):
-            self._carve_ahead(tenant, todo, held, self.clock())
+            self._deduct_ahead(tenant, todo, held, self.clock())
         for tid in order:
             self._grant_contain(tid, *todo[tid])
 
@@ -2061,7 +2061,7 @@ class Daemon:
             if ident[0] != s.host_tgid or ident[1] != s.uid or ident[2] is None:
                 continue
             if tid in self.identity and self.identity[tid] != ident:
-                self._forget(tid)
+                self._drop_thread(tid)
             if tid in self.grants:
                 self.identity[tid] = ident
                 found[tid] = Thread(self.view.nspid_last(tid), comm, "other", prior=self.grants[tid][2])
@@ -2106,8 +2106,8 @@ class Daemon:
                 record_cap_decision(self.refusals, requested[key], grant_bw, cap, "budgets", key)
             self._apply(self._for_tenant(desired, key), now, cap, key)
         self._sample_demand(requested, slices)
-        for key in list(self.carve.states):
-            self.carve.settle(key, self.reserved_bw(key), now)
+        for key in list(self.quotas.states):
+            self.quotas.raise_quota(key, self.reserved_bw(key), now)
         self._sync_record()
 
     def _apply(self, desired, now, cap_bw=None, tenant=None):
@@ -2131,12 +2131,12 @@ class Daemon:
                        or d[0] - self.grants[tid][0] >= REAPPLY_RUNTIME_DELTA * self.grants[tid][0]))}
         if up and rate_limit_ok(self._last_apply.get(tenant, 0.0), now):
             held = {tid: bandwidth(*self.grants[tid][:2]) for tid in desired if tid in self.grants}
-            self._carve_ahead(tenant, desired, held, now)
+            self._deduct_ahead(tenant, desired, held, now)
             for tid, (rt, period) in up.items():
                 self._grant(tid, rt, period, tenant)
             self._last_apply[tenant] = now
 
-    def sweep(self, write=True):
+    def rescan(self, write=True):
         """drop exited threads and apply contain plans"""
         now = self.clock()
         for tid in list(self.dl_sample):
@@ -2156,7 +2156,7 @@ class Daemon:
                         log("session=%s tid(host)=%d exited, dropping it" % (sid, tid))
                         del s.threads[tid]
                         s.held.pop(tid, None)
-                        s.forget_thread(tid)
+                        s.drop_thread(tid)
                         self.grants.pop(tid, None)
                         exited = True
                 for tid in list(s.helpers):
@@ -2196,8 +2196,8 @@ class Daemon:
                 if ccapped:
                     record_cap_decision(self.refusals, creq_bw, cgrant_bw, cap, "contain", key)
                 self._apply_contain(self._for_tenant(cdesired, key), cap, key)
-        for key in list(self.carve.states):
-            self.carve.settle(key, self.reserved_bw(key), now)
+        for key in list(self.quotas.states):
+            self.quotas.raise_quota(key, self.reserved_bw(key), now)
         self._sync_record()
         self._close_demand_window(now)
         if write:
@@ -2210,7 +2210,7 @@ class Daemon:
             os.unlink(self.socket_path)
         except FileNotFoundError:
             pass
-        self.carve.recover(self._recover_grants)
+        self.quotas.recover(self._recover_grants)
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         listener.bind(self.socket_path)
         os.chmod(self.socket_path, 0o666)
@@ -2219,9 +2219,9 @@ class Daemon:
         self.sel.register(listener, selectors.EVENT_READ, None)
         log("listening on %s cap_percent=%d cpus=%d cap_bw=%.3f"
             % (self.socket_path, self.cap_percent, self.cpus, self.cap_bw))
-        period = park_period_ns()
-        units = parked_bw_units(period)
-        log("revoke_to_prior parks at runtime=%d period=%d parked_bw_units=%d%s"
+        period = max_period_ns()
+        units = min_bw_units(period)
+        log("revoke_to_prior runtime=%d period=%d min_bw_units=%d%s"
             % (DL_RUNTIME_MIN_NS, period, units,
                "" if units == 0 else " sched_deadline_period_max_us<=1073741"))
         self._reserve_self()
@@ -2232,7 +2232,7 @@ class Daemon:
         finally:
             self.revoke_everything()
             self._sync_record()
-            self.carve.restore_all()
+            self.quotas.restore_all()
             self.write_status()
             log("stopped")
 
@@ -2268,7 +2268,7 @@ class Daemon:
             % (tid, _RT_POLICY_NAME.get(ct.prior_policy, "?"), ct.prior_priority))
 
     def _wake(self, listener, events):
-        """call accept, on_readable, sweep and tick for selector events"""
+        """call accept, on_readable, rescan and tick for selector events"""
         self._tick_needed = True
         swept = False
         ready = []
@@ -2281,9 +2281,9 @@ class Daemon:
         passes = 1
         while True:
             now = self.clock()
-            if now - self._last_sweep >= SWEEP_INTERVAL_S:
-                self._last_sweep = now
-                self.sweep(write=False)
+            if now - self._last_rescan >= RESCAN_INTERVAL_S:
+                self._last_rescan = now
+                self.rescan(write=False)
                 swept = True
                 self._tick_needed = True
             if self._tick_needed:
@@ -2298,7 +2298,7 @@ class Daemon:
             self._write_status_when_due()
 
     def _serve(self, listener):
-        """serve socket events and run sweeps"""
+        """serve socket events and call rescan"""
         while True:
             self._wake(listener, self.sel.select(timeout=REAPPLY_MIN_INTERVAL_S))
 

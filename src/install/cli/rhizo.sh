@@ -1838,7 +1838,7 @@ check_render_node() {
   fi
   if ! line=$(bash "$GPU_RESOLVER" --node --env-file "$ETC_RHIZO/androidd.env" 2>/dev/null); then
     reason=$(bash "$GPU_RESOLVER" --node --env-file "$ETC_RHIZO/androidd.env" 2>&1 >/dev/null | tail -1)
-    report render-node fail "${reason#*detect-gpu-driver: }, devices.dri is on"
+    report render-node fail "${reason#*] }, devices.dri is on"
   elif [[ -c "${line%% *}" ]]; then report render-node ok "${line%% *} (${line##* })"
   else report render-node fail "no ${line%% *}, devices.dri is on"; fi
 }
@@ -3779,7 +3779,7 @@ cmd_launch() {
   wait "$child"; rc=$?
   (( rc == 3 )) && app_fail "reason=not-on-top pkg=$pkg activity=$act"
   (( rc == 4 )) && app_fail "reason=launch-error pkg=$pkg activity=$act"
-  (( rc == 5 )) && app_fail "reason=process-died pkg=$pkg activity=$act"
+  (( rc == 5 )) && app_fail "reason=process-exited pkg=$pkg activity=$act"
   (( rc == 0 )) || app_fail "rhizo-launch.sh $pkg failed with exit status $rc"
   local line
   line=$(tail -c "+$((before + 1))" "$LAUNCH_LOG" \

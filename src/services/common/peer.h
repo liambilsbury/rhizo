@@ -141,7 +141,7 @@ static inline int rhizo_peer_signal0(int pidfd)
 static int (*rhizo_peer_probe)(int pidfd) = rhizo_peer_signal0;
 
 // return whether rhizo_peer_probe returns 0 or fails with an errno other than ESRCH
-static inline int rhizo_peer_pidfd_alive(int pidfd)
+static inline int rhizo_peer_pidfd_running(int pidfd)
 {
     return rhizo_peer_probe(pidfd) == 0 || errno != ESRCH;
 }
@@ -203,14 +203,14 @@ static inline int rhizo_peer_allowed(int fd, long uid, const char *cgroup_root, 
     }
     char cgroup[PATH_MAX];
     int readable = rhizo_peer_read_cgroup(cred.pid, cgroup, sizeof(cgroup)) == 0;
-    int alive = 1;
+    int running = 1;
     if (pidfd >= 0) {
-        alive = rhizo_peer_pidfd_alive(pidfd);
+        running = rhizo_peer_pidfd_running(pidfd);
         close(pidfd);
     }
-    if (!readable || !alive) {
+    if (!readable || !running) {
         snprintf(reason, reason_len, "uid %u pid %d, %s", cred.uid, (int)cred.pid,
-                 alive ? "failed to read /proc/<pid>/cgroup" : "pidfd_send_signal failed with ESRCH");
+                 running ? "failed to read /proc/<pid>/cgroup" : "pidfd_send_signal failed with ESRCH");
         return 0;
     }
     if (!rhizo_peer_cgroup_allowed(cgroup, cgroup_root)) {

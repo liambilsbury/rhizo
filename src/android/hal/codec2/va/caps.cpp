@@ -263,7 +263,7 @@ bool ComponentLimits(VADisplay display, Codec codec, Kind kind, ComponentCaps* o
   return false;
 }
 
-void ForgetComponents(VADisplay display) {
+void ClearComponents(VADisplay display) {
   std::lock_guard<std::mutex> lock(g_caps_mutex);
   g_caps.erase(display);
 }

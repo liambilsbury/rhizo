@@ -87,12 +87,12 @@ class RhizoBluetoothHci : public BnBluetoothHci {
       : wake_(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)), death_(AIBinder_DeathRecipient_new(OnClientDied)) {}
 
   ScopedAStatus initialize(const std::shared_ptr<IBluetoothHciCallbacks>& callback) override {
-    bool stale;
+    bool client_exited;
     {
       std::lock_guard<std::mutex> lg(mutex_);
-      stale = fd_ >= 0 && callback_ && !AIBinder_isAlive(callback_->asBinder().get());
+      client_exited = fd_ >= 0 && callback_ && !AIBinder_isAlive(callback_->asBinder().get());
     }
-    if (stale) {
+    if (client_exited) {
       klog("AIBinder_isAlive returned false for callback_");
       Shutdown();
     }
@@ -129,14 +129,14 @@ class RhizoBluetoothHci : public BnBluetoothHci {
   ScopedAStatus sendIsoData(const std::vector<uint8_t>& packet) override { return Send(kIso, packet); }
 
  private:
-  // close the controller when the client binder dies
+  // close the controller when the client process exits
   static void OnClientDied(void* cookie) {
     auto* self = static_cast<RhizoBluetoothHci*>(cookie);
     {
       std::lock_guard<std::mutex> lg(self->mutex_);
       if (self->fd_ < 0 || (self->callback_ && AIBinder_isAlive(self->callback_->asBinder().get()))) return;
     }
-    klog("client binder died");
+    klog("client process exited");
     self->Shutdown();
   }
 

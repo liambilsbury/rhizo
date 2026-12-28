@@ -336,11 +336,11 @@ std::string Encode(const ComponentCaps& c, uint32_t w, uint32_t h, const Picture
   Status st;
   auto s = EncodeSession::Create(c.codec, cfg, cb, &st, device);
   if (!s) return std::string("EncodeSession::Create failed (status ") + std::to_string(static_cast<int>(st)) + ")";
-  const bool settling = static_cast<uint64_t>(w) * h >= o.settle_min_pixels;
-  const double sub_ms = settling ? o.window_ms / 3.0 : o.small_window_ms;
+  const bool check_stable = static_cast<uint64_t>(w) * h >= o.stable_min_pixels;
+  const double sub_ms = check_stable ? o.window_ms / 3.0 : o.small_window_ms;
   std::vector<std::pair<uint32_t, double>> subs;
   size_t opened = 0;
-  bool settled = false;
+  bool stable = false;
   auto median3 = [&](bool* agree) {
     double r[3];
     for (int i = 0; i < 3; i++) {
@@ -348,12 +348,12 @@ std::string Encode(const ComponentCaps& c, uint32_t w, uint32_t h, const Picture
       r[i] = sw.second > 0 ? sw.first * 1000.0 / sw.second : 0;
     }
     double lo = std::min({r[0], r[1], r[2]}), hi = std::max({r[0], r[1], r[2]}), med = r[0] + r[1] + r[2] - lo - hi;
-    if (agree) *agree = med > 0 && hi - med <= o.settle * med && med - lo <= o.settle * med;
+    if (agree) *agree = med > 0 && hi - med <= o.stable_tolerance * med && med - lo <= o.stable_tolerance * med;
     return med;
   };
   double t0 = NowMs();
   uint32_t n = 0;
-  for (; !settled && NowMs() - t0 < o.step_ms; n++) {
+  for (; !stable && NowMs() - t0 < o.step_ms; n++) {
     st = s->Encode(ring[n % ring.size()]->Src(w, h), n, n, n == 0);
     if (st != Status::kOk) {
       return "encode of picture " + std::to_string(n) + " failed (" + std::to_string(static_cast<int>(st)) + ")";
@@ -365,12 +365,12 @@ std::string Encode(const ComponentCaps& c, uint32_t w, uint32_t h, const Picture
     }
     uint32_t pics_in = static_cast<uint32_t>(got - opened);
     double span = out_ms[got - 1] - out_ms[opened - 1];
-    if (pics_in % cfg.keyframe_interval == 0 && span >= sub_ms && (settling || pics_in >= o.encode_window_frames)) {
+    if (pics_in % cfg.keyframe_interval == 0 && span >= sub_ms && (check_stable || pics_in >= o.encode_window_frames)) {
       subs.emplace_back(pics_in, span);
       opened = got;
-      bool agree = !settling;
-      if (settling && subs.size() >= 3) median3(&agree);
-      settled = agree;
+      bool agree = !check_stable;
+      if (check_stable && subs.size() >= 3) median3(&agree);
+      stable = agree;
     }
   }
   st = s->Drain();
@@ -393,8 +393,8 @@ std::string Encode(const ComponentCaps& c, uint32_t w, uint32_t h, const Picture
   m->height = h;
   m->frames = frames;
   m->ms = static_cast<uint32_t>(ms + 0.5);
-  m->fps = settling && subs.size() >= 3 ? median3(nullptr) : (ms > 0 ? frames * 1000.0 / ms : 0);
-  m->settled = settled;
+  m->fps = check_stable && subs.size() >= 3 ? median3(nullptr) : (ms > 0 ? frames * 1000.0 / ms : 0);
+  m->stable = stable;
   m->source = "generated";
   return "";
 }
@@ -460,10 +460,10 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
   double t_first = 0, t_window = -1, in_callback = 0, draw_ms = 0, decode_ms = 0, t_loop = 0, t_sub = 0;
   std::vector<double> loop_ms;
   std::vector<std::pair<uint32_t, double>> subs;
-  bool settled = false;
+  bool stable = false;
   const size_t loop = units.size();
-  const bool settling = static_cast<uint64_t>(w) * h >= o.settle_min_pixels;
-  const double sub_ms = settling ? o.window_ms / 3.0 : o.small_window_ms;
+  const bool check_stable = static_cast<uint64_t>(w) * h >= o.stable_min_pixels;
+  const double sub_ms = check_stable ? o.window_ms / 3.0 : o.small_window_ms;
   auto last3 = [&](bool* agree) {
     double r[3];
     for (int i = 0; i < 3; i++) {
@@ -472,7 +472,7 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
     }
     double lo = std::min({r[0], r[1], r[2]}), hi = std::max({r[0], r[1], r[2]});
     double med = r[0] + r[1] + r[2] - lo - hi;
-    if (agree) *agree = med > 0 && (hi - med) <= o.settle * med && (med - lo) <= o.settle * med;
+    if (agree) *agree = med > 0 && (hi - med) <= o.stable_tolerance * med && (med - lo) <= o.stable_tolerance * med;
     return med;
   };
   std::string err;
@@ -504,7 +504,7 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
     double c1 = NowMs();
     in_callback += c1 - c0;
     out++;
-    if (t_window >= 0 && !settled) {
+    if (t_window >= 0 && !stable) {
       window_out++;
       sub_pics++;
       draw_ms += c1 - c0;
@@ -515,9 +515,9 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
           subs.emplace_back(sub_pics, c1 - t_sub);
           sub_pics = 0;
           t_sub = c1;
-          bool agree = !settling;
-          if (settling && subs.size() >= 3) last3(&agree);
-          settled = agree && window_out >= o.window_frames;
+          bool agree = !check_stable;
+          if (check_stable && subs.size() >= 3) last3(&agree);
+          stable = agree && window_out >= o.window_frames;
         }
       }
     } else if (t_window < 0 && out >= o.warmup_frames && c1 - t_first >= o.warmup_ms) {
@@ -539,7 +539,7 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
   }
   for (uint64_t fed = 0; err.empty(); fed++) {
     double now = NowMs();
-    if (now - t_first >= o.step_ms || settled) break;
+    if (now - t_first >= o.step_ms || stable) break;
     const std::vector<uint8_t>& u = units[fed % units.size()];
     double cb0 = in_callback, d0 = NowMs();
     bool counting = t_window >= 0;
@@ -583,7 +583,7 @@ std::string Decode(const ComponentCaps& c, uint32_t w, uint32_t h, const std::ve
   m->frames = pics;
   m->ms = static_cast<uint32_t>(ms + 0.5);
   m->fps = fps;
-  m->settled = settled;
+  m->stable = stable;
   m->source = source;
   m->warmup_ms = static_cast<uint32_t>(t_window - t_create + 0.5);
   m->decode_ms = decode_ms;
@@ -850,7 +850,7 @@ std::string MeasurementsJson(const MeasureReport& r) {
                m.decode_ms, m.draw_ms, m.stream_kbps);
       j += extra;
     }
-    if (!m.settled) j += ",\"settled\":false";
+    if (!m.stable) j += ",\"stable\":false";
     if (!m.loop_ms.empty()) {
       j += ",\"loop_ms\":[";
       for (size_t k = 0; k < m.loop_ms.size(); k++) {

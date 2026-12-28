@@ -22,7 +22,7 @@ class StaIface : public BnSupplicantStaIface {
   StaIface(std::string name, uint32_t ifindex);
 
   // command posted to an interface
-  enum class Cmd { kSelect, kEnable, kDisconnect, kReconnect, kReassociate, kForget, kRemove };
+  enum class Cmd { kSelect, kEnable, kDisconnect, kReconnect, kReassociate, kDeselect, kRemove };
   void Post(Cmd cmd, int32_t net = -1);
   void OnNlEvent(const rhizo_wifi::Reply& r);
   void Step(Clock::time_point now);

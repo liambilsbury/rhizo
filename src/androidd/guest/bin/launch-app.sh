@@ -165,7 +165,7 @@ echo "stage=wake t=$t3 awake=$awake_result"
 
 need_display_add=1
 if [ -n "$REUSE_CID" ] && ! on_display_now "$PKG" "$REUSE_LOGID"; then
-  echo "stage=reuse-display-gone t=$(date +%s.%N) logid=$REUSE_LOGID cid=$REUSE_CID"
+  echo "stage=reuse-display-missing t=$(date +%s.%N) logid=$REUSE_LOGID cid=$REUSE_CID"
   REUSE_LOGID=""
   REUSE_CID=""
 fi
@@ -355,7 +355,7 @@ case $? in
   0) ;;
   1) on_top_reason=not-on-top ;;
   2) on_top_reason=launch-error ;;
-  3) on_top_reason=process-died ;;
+  3) on_top_reason=process-exited ;;
 esac
 t10_end=$(date +%s.%N)
 if [ -n "$on_top_reason" ]; then

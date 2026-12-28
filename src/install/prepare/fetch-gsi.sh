@@ -249,7 +249,7 @@ copy_tree() {
 scratch_root() { echo "${RHIZO_STATE_DIR:-/var/lib/rhizo}/fetch-scratch"; }
 
 # remove gsi.* scratch directories older than 1440 minutes
-sweep_stale_scratch() {
+remove_old_scratch() {
   local root d loop loops
   root=$(scratch_root)
   [[ -d "$root" ]] || return 0
@@ -276,7 +276,7 @@ make_scratch() {
   mkdir -p -m 0700 "$root" && mktemp -d "$root/gsi.XXXXXX"
 }
 
-sweep_stale_scratch
+remove_old_scratch
 TMP=$(make_scratch) || failstop "mktemp-failed" "failed to create a scratch directory in $(scratch_root)"
 LOOP=""
 # unmount and remove the scratch directory

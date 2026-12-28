@@ -16,7 +16,7 @@ from sandbox import codec2
 from sandbox.core import (AID_READPROC, CGROUP_INVOCATION_FILE, CGROUP_ROOT, CGROUP_ROOT_FILE,
     CLONE_NEWCGROUP, CLONE_NEWIPC, CLONE_NEWNET, CLONE_NEWNS, CLONE_NEWPID, CLONE_NEWUTS,
     DEVICE_STATE_LINK, DEVICE_STATE_MOUNT, DROP_CAPS, GSI, GSI_DEBUGGABLE, GSI_FINGERPRINT,
-    G_PID_FILE, HANDOFF_DIR, HOST_ARCH, HOST_ARCH_AMD64, HOST_PRIMER_PATH, INIT_PID_FILE, MS_BIND,
+    G_PID_FILE, HANDOFF_DIR, HOST_ARCH, HOST_ARCH_AMD64, HOST_ENFORCE_PATH, INIT_PID_FILE, MS_BIND,
     MS_RDONLY, MS_REMOUNT, NETBRIDGED_LOG, NETBRIDGED_RUNTIME_DIR, NETBRIDGED_UNIT, NET_GUEST_MAC,
     NET_HOST_ADDR, NET_POOL_END, NET_POOL_START, NET_SUBNET, NEWROOT, PREPARED_BINDS, PREPARED_ROOT,
     PR_CAPBSET_DROP, PR_SET_MEMORY_MERGE, RHIZO_ADB_ROOT, RHIZO_APEX_DIR, RHIZO_CACHE_DIR,
@@ -33,7 +33,7 @@ from sandbox.hals import gpu_mode_or_exit, stage_hals, stage_virtual_device, sta
 from sandbox.rootfs import build_root_and_pivot, setup_net_core_sysctls, harden_proc_sys, cap_pid_namespace_pid_max
 from sandbox.rootfs import withheld_device_majors, device_allowlist, allowlist_admits
 from sandbox.rootfs import DeviceFilterMap, DEVICE_MAP_KEY, FENCE_MINORS
-from sandbox.rootfs import coldboot_primer_spec, start_fence_or_kill, open_fence_registry, fence_wait_step, relay_step
+from sandbox.rootfs import coldboot_label_spec, start_fence_or_kill, open_fence_registry, fence_wait_step, relay_step
 from sandbox.rootfs import open_label_service, host_boot_id
 from sandbox.rootfs import connect_input_supervisor, install_uinput_filter, start_input_units, install_handle_filter
 from sandbox.rootfs import check_data_release_marker, migrate_keystore_for_keymint_persistence
@@ -59,9 +59,9 @@ def detach_vbmeta_loop():
 
 
 
-HOST_PRIMER_SRC = r"""
+HOST_ENFORCE_SRC = r"""
 import ctypes, errno, glob, os, pwd, re, signal, subprocess, sys, time
-# host primer for the kernel domain exit and the enforce flip
+# host enforce script for the kernel domain exit and enforce=1
 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGUSR1})
 def ctx():
     try:
@@ -71,25 +71,25 @@ def ctx():
 def log(m):
     try:
         os.makedirs("@RHIZO_LOG_DIR@", exist_ok=True)
-        with open("@RHIZO_LOG_DIR@/rhizo-primer.log","a") as f:
+        with open("@RHIZO_LOG_DIR@/rhizo-host-enforce.log","a") as f:
             f.write("%.3f %s\n" % (time.time(), m)); f.flush()
     except OSError: pass
     try:
-        with open("/dev/kmsg","w") as f: f.write("<5>L3-primer: %s\n" % m)
+        with open("/dev/kmsg","w") as f: f.write("<5>host-enforce: %s\n" % m)
     except OSError: pass
 
 # return the argument after flag, or exit 2
-def _primer_arg(flag):
+def _arg_value(flag):
     try:
         return sys.argv[sys.argv.index(flag) + 1]
     except (ValueError, IndexError):
         log("%s <value> is missing" % flag)
         sys.exit(2)
 
-_RUN_ROOT = _primer_arg("--run-root")
-_AFTER_FLIP = "--after-flip" in sys.argv
-_INIT_PID_FILE = "" if _AFTER_FLIP else _primer_arg("--init-pid-file")
-_SANDBOX_ID_ARG = _primer_arg("--sandbox-id")
+_RUN_ROOT = _arg_value("--run-root")
+_AFTER_ENFORCE = "--after-enforce" in sys.argv
+_INIT_PID_FILE = "" if _AFTER_ENFORCE else _arg_value("--init-pid-file")
+_SANDBOX_ID_ARG = _arg_value("--sandbox-id")
 if not _SANDBOX_ID_ARG.isdigit():
     log("--sandbox-id %r is not a number" % _SANDBOX_ID_ARG)
     sys.exit(2)
@@ -98,7 +98,7 @@ _NO_SANDBOX = "--no-sandbox" in sys.argv
 _CALLER_UNIT = sys.argv[sys.argv.index("--caller-unit") + 1] \
     if "--caller-unit" in sys.argv[:-1] else ""
 
-# --- relabel scope guard, identical in sandbox/selinux_labels.py and the host primer
+# --- relabel scope guard, identical in sandbox/selinux_labels.py and the host enforce script
 import re as _guard_re
 
 
@@ -505,15 +505,15 @@ def _grant_network_location(client, sock, at_s=(0, 10, 30, 60, 120, 180)):
         listed = (" ".join("%s=%s" % (x.split("_")[1], seen.get(x, "?")) for x in perms) if seen
                 else "0 nl: lines (%s)" % err)
         if all(seen.get(x) in ("granted", "user-set", "policy-fixed") for x in perms):
-            log("network location grants at +%ds %s, settled" % (at, listed))
+            log("network location grants at +%ds %s, all granted" % (at, listed))
             return True
         log("network location grants at +%ds %s, %s" % (
-            at, listed, "retry at +%ds" % at_s[i + 1] if i + 1 < len(at_s) else "not settled after the last retry"))
+            at, listed, "retry at +%ds" % at_s[i + 1] if i + 1 < len(at_s) else "not granted after the last retry"))
     return False
 
 
 # start rhizo-display-pool.service and write the Android settings
-def after_flip_jobs():
+def after_enforce_jobs():
     _pw_deadline = time.time() + 300
     _pw_seen = False
     if os.environ.get("RHIZO_POLICY_ONLY") == "1":
@@ -621,8 +621,8 @@ def after_flip_jobs():
                 os._exit(0)
 
 
-if _AFTER_FLIP:
-    after_flip_jobs()
+if _AFTER_ENFORCE:
+    after_enforce_jobs()
     sys.exit(0)
 
 
@@ -630,9 +630,9 @@ try:
     os.makedirs("/sys/fs/cgroup/rhizo-host", exist_ok=True)
     with open("/sys/fs/cgroup/rhizo-host/cgroup.procs", "w") as _f:
         _f.write(str(os.getpid()))
-    log("moved the primer to /sys/fs/cgroup/rhizo-host")
+    log("moved the host enforce script to /sys/fs/cgroup/rhizo-host")
 except OSError as e:
-    log("failed to move the primer to /sys/fs/cgroup/rhizo-host (%s)" % e)
+    log("failed to move the host enforce script to /sys/fs/cgroup/rhizo-host (%s)" % e)
 
 _first_boot = ctx() != "u:r:rhizo_host:s0"
 if _first_boot:
@@ -651,7 +651,7 @@ if _first_boot:
     else:
         log("no policy load in 180s"); sys.exit(1)
 
-log("primer ctx=%s" % ctx())
+log("host-enforce ctx=%s" % ctx())
 
 # wait for getxattr on path to return a label other than unlabeled
 def _wait_labelable(path, limit=10):
@@ -748,7 +748,7 @@ def _units_still_kernel(cg_root="/sys/fs/cgroup/system.slice", proc="/proc"):
                 return f.read().split()
         except OSError:
             return []
-    stuck = {}
+    in_kernel = {}
     for dirpath, dirnames, _files in os.walk(cg_root):
         if not dirpath.endswith(".service"):
             continue
@@ -766,13 +766,13 @@ def _units_still_kernel(cg_root="/sys/fs/cgroup/system.slice", proc="/proc"):
             except OSError:
                 continue
             if c in ("kernel", "u:r:kernel:s0"):
-                stuck.setdefault(unit, e)
+                in_kernel.setdefault(unit, e)
                 break
-    return stuck
+    return in_kernel
 
 
 _SELF_UNITS = ("androidd.service", "rhizo-policy.service")
-_SELF_FAMILIES = ("androidd@", "rhizo-host-primer.")
+_SELF_FAMILIES = ("androidd@", "rhizo-host-enforce.")
 _SESSION_UNITS = ("gdm.service", "gdm3.service", "lightdm.service", "sddm.service",
                   "greetd.service", "plasmalogin.service")
 _SESSION_FAMILIES = ("user@", "user-runtime-dir@", "session-")
@@ -786,9 +786,9 @@ def _restart_class(unit, caller_unit="", dm_unit=""):
     return "restart"
 
 
-# return the units in stuck whose _restart_class is not self
-def _leftovers(stuck, caller_unit="", dm_unit=""):
-    return sorted(u for u in stuck if _restart_class(u, caller_unit, dm_unit) != "self")
+# return the units in in_kernel whose _restart_class is not self
+def _leftovers(in_kernel, caller_unit="", dm_unit=""):
+    return sorted(u for u in in_kernel if _restart_class(u, caller_unit, dm_unit) != "self")
 
 
 # return the Id of display-manager.service
@@ -959,7 +959,7 @@ if _init_pid is not None:
 
 
 _DM_UNIT = _display_manager_unit()
-_stuck_units = _units_still_kernel()
+_kernel_units = _units_still_kernel()
 _BUS_UNITS = ("dbus-broker.service", "dbus.service")
 
 
@@ -984,7 +984,7 @@ def _restart_bus_dependents(bus):
         bound = subprocess.run(["systemctl", "show", bus, "-p", "BoundBy", "--value"], timeout=10,
                                check=False, capture_output=True, text=True).stdout.split()
         for b in bound:
-            if b in _stuck_units:
+            if b in _kernel_units:
                 continue
             log("restart %s bound_to=%s" % (b, bus))
             subprocess.run(["systemctl", "restart", "--no-block", "--job-mode=ignore-dependencies", b],
@@ -995,11 +995,11 @@ def _restart_bus_dependents(bus):
 
 # restart the system.slice services in the kernel domain
 def _restart_pass():
-    if _stuck_units:
+    if _kernel_units:
         log("host services in the kernel domain %s (caller=%s display-manager=%s)"
-            % (" ".join("%s(pid %s)" % kv for kv in sorted(_stuck_units.items())),
+            % (" ".join("%s(pid %s)" % kv for kv in sorted(_kernel_units.items())),
                _CALLER_UNIT or "-", _DM_UNIT or "-"))
-        for u in sorted(_stuck_units, key=_restart_order):
+        for u in sorted(_kernel_units, key=_restart_order):
             if _restart_class(u, _CALLER_UNIT, _DM_UNIT) != "restart": continue
             log("restart %s" % u)
             try:
@@ -1028,7 +1028,7 @@ def _restart_pass():
 
 # return the user@ units whose systemd process is in the kernel domain
 def _user_managers_still_kernel(cg_root="/sys/fs/cgroup/user.slice", proc="/proc"):
-    stuck = {}
+    in_kernel = {}
     for unit_dir in sorted(glob.glob(os.path.join(cg_root, "user-*.slice", "user@*.service"))):
         pids = []
         for sub in ("init.scope", ""):
@@ -1047,9 +1047,9 @@ def _user_managers_still_kernel(cg_root="/sys/fs/cgroup/user.slice", proc="/proc
             except OSError:
                 continue
             if domain in ("kernel", "u:r:kernel:s0"):
-                stuck[os.path.basename(unit_dir)] = pid
+                in_kernel[os.path.basename(unit_dir)] = pid
             break
-    return stuck
+    return in_kernel
 
 
 # return the version systemctl --version prints, or 0
@@ -1076,16 +1076,16 @@ def _user_manager_answers(unit):
     return r.stdout.strip() in ("running", "degraded")
 
 
-# os.kill each user manager in stuck with SIGRTMIN+25 and return the units left
-def _reexec_user_managers(stuck, wait_s=10):
-    for unit, pid in sorted(stuck.items()):
+# os.kill each in_kernel user manager with SIGRTMIN+25 and return the units left
+def _reexec_user_managers(in_kernel, wait_s=10):
+    for unit, pid in sorted(in_kernel.items()):
         log("re-exec %s (pid %s) with SIGRTMIN+25" % (unit, pid))
         try:
             os.kill(int(pid), signal.SIGRTMIN + 25)
         except (OSError, ValueError) as e:
             log("failed to signal %s (%s)" % (unit, e))
     deadline = time.time() + wait_s
-    left = dict(stuck)
+    left = dict(in_kernel)
     while left:
         kernel = _user_managers_still_kernel()
         left = {u: p for u, p in left.items() if u in kernel or not _user_manager_answers(u)}
@@ -1108,22 +1108,22 @@ def _enforce_value():
 
 # re-exec the kernel-domain user managers and return the units left
 def _clear_user_managers():
-    stuck = _user_managers_still_kernel()
-    if not stuck:
-        return stuck
+    in_kernel = _user_managers_still_kernel()
+    if not in_kernel:
+        return in_kernel
     if _enforce_value() != "0":
-        log("enforce is not 0, skipped the re-exec of %s" % " ".join(sorted(stuck)))
-        return stuck
+        log("enforce is not 0, skipped the re-exec of %s" % " ".join(sorted(in_kernel)))
+        return in_kernel
     version = _systemd_version()
     if version < 250:
         log("systemd %d is below 250, skipped the SIGRTMIN+25 re-exec of %s"
-            % (version, " ".join(sorted(stuck))))
-        return stuck
-    return _reexec_user_managers(stuck)
+            % (version, " ".join(sorted(in_kernel))))
+        return in_kernel
+    return _reexec_user_managers(in_kernel)
 
 
 _POLICY_REFUSED = "/run/rhizo-policy-refused"
-_FLIP_MARKER = "/run/rhizo-primer-flipped"
+_ENFORCE_RESULT = "/run/rhizo-enforce-result"
 
 
 # write text to path through a temp file and os.replace
@@ -1135,13 +1135,13 @@ def _write_state(path, text):
 
 
 # write the refusal records, kill the sandbox init and exit 1
-def _refuse_flip(left):
+def _refuse_enforce(left):
     reason = "%s still in the kernel domain" % ", ".join(sorted(left))
-    log("refused the enforce flip (%s)" % reason)
+    log("refused enforce=1 (%s)" % reason)
     try:
-        _write_state(_POLICY_REFUSED, "refused_by=rhizo-host-primer\nreason=%s\n" % reason)
+        _write_state(_POLICY_REFUSED, "refused_by=rhizo-host-enforce\nreason=%s\n" % reason)
         if _NO_SANDBOX:
-            _write_state(_FLIP_MARKER, "enforce=%s\nstill_in_kernel_domain=%s\n"
+            _write_state(_ENFORCE_RESULT, "enforce=%s\nstill_in_kernel_domain=%s\n"
                          % (_enforce_value() or "?", ",".join(sorted(left))))
     except OSError as e:
         log("failed to write the refusal (%s)" % e)
@@ -1191,18 +1191,18 @@ def _kernel_logins(cg_root="/sys/fs/cgroup/user.slice", proc="/proc"):
 
 
 # return _kernel_logins(), or [] with RHIZO_RIG_LOAD_UNDER_LOGIN=1
-def _logins_refusing_flip():
+def _logins_refusing_enforce():
     if os.environ.get("RHIZO_RIG_LOAD_UNDER_LOGIN") == "1":
         return []
     return _kernel_logins()
 
 
-_logins_left = _logins_refusing_flip()
+_logins_left = _logins_refusing_enforce()
 if _logins_left:
-    _refuse_flip(_logins_left)
+    _refuse_enforce(_logins_left)
 _user_managers_left = _clear_user_managers()
 if _user_managers_left:
-    _refuse_flip(_user_managers_left)
+    _refuse_enforce(_user_managers_left)
 _restart_pass()
 
 try:
@@ -1231,11 +1231,11 @@ try:
             continue
         _census.append("%s(ppid %s,start %s) %s = %s" % (_e, _ppid, _stt, _cm, _c))
     if _first_boot:
-        log("pre-flip processes (%d)\n    %s" % (len(_census), "\n    ".join(_census)))
+        log("processes before enforce=1 (%d)\n    %s" % (len(_census), "\n    ".join(_census)))
     else:
-        log("skipped the pre-flip process census with ctx u:r:rhizo_host:s0")
+        log("skipped the pre-enforce process list with ctx u:r:rhizo_host:s0")
 except OSError as e:
-    log("pre-flip process census failed (%s)" % e)
+    log("pre-enforce process list failed (%s)" % e)
 
 _RESIDUE_ROOTS = ("/system_ext","/product","/vendor","/dev",
                    "/system/apex","/system/bin","/sys/fs/selinux",
@@ -1255,7 +1255,7 @@ try:
     _rchecked = 0
     _nsprefix = _ns_path("")
     if _residue_enforcing:
-        log("skipped the pre-flip residue check with enforce 1")
+        log("skipped the pre-enforce residue check with enforce 1")
     for _rroot in ([] if _residue_enforcing else _RESIDUE_ROOTS):
         _rbase = _ns_path(_rroot)
         if not os.path.exists(_rbase): continue
@@ -1289,10 +1289,10 @@ try:
     if not _residue and not _unreadable and not _residue_enforcing:
         log("0 of %d objects are tmpfs or unlabeled" % _rchecked)
 except _NoSandboxInit as e:
-    log(("skipped the pre-flip residue check with --no-sandbox" if _NO_SANDBOX
-         else "pre-flip residue check failed (%s)" % e))
+    log(("skipped the pre-enforce residue check with --no-sandbox" if _NO_SANDBOX
+         else "pre-enforce residue check failed (%s)" % e))
 except OSError as e:
-    log("pre-flip residue check failed (%s)" % e)
+    log("pre-enforce residue check failed (%s)" % e)
 
 
 try:
@@ -1301,7 +1301,7 @@ except OSError:
     _already_enforcing = False
 if _already_enforcing:
     log("/sys/fs/selinux/enforce is already 1")
-elif os.environ.get("RHIZO_FLIP_EARLY") != "1":
+elif os.environ.get("RHIZO_ENFORCE_EARLY") != "1":
     _deadline = time.time() + 300
     _found = False
     while time.time() < _deadline:
@@ -1311,15 +1311,15 @@ elif os.environ.get("RHIZO_FLIP_EARLY") != "1":
         time.sleep(0.5)
     log("sys.boot_completed marker %s" % ("found" if _found else "missing after 300s"))
 
-_post_restart_stuck = _leftovers(_units_still_kernel(), _CALLER_UNIT, _DM_UNIT)
+_post_restart_kernel = _leftovers(_units_still_kernel(), _CALLER_UNIT, _DM_UNIT)
 
 if not _already_enforcing:
     _user_managers_left = _clear_user_managers()
     if _user_managers_left:
-        _refuse_flip(_user_managers_left)
-    _logins_left = _logins_refusing_flip()
+        _refuse_enforce(_user_managers_left)
+    _logins_left = _logins_refusing_enforce()
     if _logins_left:
-        _refuse_flip(_logins_left)
+        _refuse_enforce(_logins_left)
     try:
         open("/sys/fs/selinux/enforce","w").write("1")
         log("wrote 1 to /sys/fs/selinux/enforce enforce=%s" %
@@ -1334,19 +1334,19 @@ if not _already_enforcing:
 
 if _NO_SANDBOX:
     try:
-        _flip_enforce_now = open("/sys/fs/selinux/enforce").read().strip()
+        _enforce_now = open("/sys/fs/selinux/enforce").read().strip()
     except OSError as _e:
-        _flip_enforce_now = "?"
+        _enforce_now = "?"
     try:
-        _ftmp = "/run/.rhizo-primer-flipped.tmp"
-        with open(_ftmp, "w") as _ff:
-            _ff.write("enforce=%s\n" % _flip_enforce_now)
-            _ff.write("still_in_kernel_domain=%s\n" % ",".join(sorted(_post_restart_stuck)))
-        os.replace(_ftmp, "/run/rhizo-primer-flipped")
-        log("wrote /run/rhizo-primer-flipped enforce=%s still_in_kernel_domain=%s"
-            % (_flip_enforce_now, ",".join(sorted(_post_restart_stuck)) or "none"))
+        _result_tmp = "/run/.rhizo-enforce-result.tmp"
+        with open(_result_tmp, "w") as _ff:
+            _ff.write("enforce=%s\n" % _enforce_now)
+            _ff.write("still_in_kernel_domain=%s\n" % ",".join(sorted(_post_restart_kernel)))
+        os.replace(_result_tmp, "/run/rhizo-enforce-result")
+        log("wrote /run/rhizo-enforce-result enforce=%s still_in_kernel_domain=%s"
+            % (_enforce_now, ",".join(sorted(_post_restart_kernel)) or "none"))
     except OSError as e:
-        log("failed to write /run/rhizo-primer-flipped (%s)" % e)
+        log("failed to write /run/rhizo-enforce-result (%s)" % e)
 
 try:
     subprocess.Popen(["/bin/sh", "@RHIZO_PAYLOAD_DIR@/rhizo-avc-capture.sh", "@RHIZO_LOG_DIR@/rhizo-avc.log"],
@@ -1356,7 +1356,7 @@ try:
 except Exception as e:
     log("failed to start rhizo-avc-capture.sh (%r)" % e)
 
-after_flip_jobs()
+after_enforce_jobs()
 """
 
 def desktop_profile():
@@ -1368,7 +1368,7 @@ def desktop_profile():
         return False
 
 
-def primer_screen_off_ms():
+def policy_screen_off_ms():
     """return the screen-off timeout in ms"""
     ms = "0"
     try:
@@ -1382,38 +1382,38 @@ def primer_screen_off_ms():
         kmsg(f"failed to read the screen-off timeout from the policy ({e})")
     return ms
 
-def write_primer_script(screen_off_ms=None):
-    """write the host primer script"""
+def write_host_enforce(screen_off_ms=None):
+    """write the host enforce script"""
     if screen_off_ms is None:
-        screen_off_ms = primer_screen_off_ms()
-    tmp = f"{HOST_PRIMER_PATH}.{os.getpid()}.tmp"
+        screen_off_ms = policy_screen_off_ms()
+    tmp = f"{HOST_ENFORCE_PATH}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        f.write(HOST_PRIMER_SRC.replace("@RHIZO_LOG_DIR@", RHIZO_LOG_DIR)
-                               .replace("@RHIZO_CACHE_DIR@", RHIZO_CACHE_DIR)
-                               .replace("@RHIZO_SCREEN_OFF_MS@", screen_off_ms)
-                               .replace("@RHIZO_FREEFORM@", "1" if desktop_profile() else "0")
-                               .replace("@RHIZO_BLUETOOTH_ARMED@", "1" if bluetooth_armed() else "0")
-                               .replace("@RHIZO_NETWORK_LOCATION@", "1" if network_location_armed() else "0")
-                               .replace("@RHIZO_COLDBOOT_RELABEL@",
-                                        ",".join(f"{p}={lbl}" for p, lbl in coldboot_primer_spec()))
-                               .replace("@RHIZO_PROBE_CLIENT@", beside("probe-client.py"))
-                               .replace("@RHIZO_PAYLOAD_DIR@/rhizo-avc-capture.sh",
-                                        beside("rhizo-avc-capture.sh")))
-    os.replace(tmp, HOST_PRIMER_PATH)
+        f.write(HOST_ENFORCE_SRC.replace("@RHIZO_LOG_DIR@", RHIZO_LOG_DIR)
+                                .replace("@RHIZO_CACHE_DIR@", RHIZO_CACHE_DIR)
+                                .replace("@RHIZO_SCREEN_OFF_MS@", screen_off_ms)
+                                .replace("@RHIZO_FREEFORM@", "1" if desktop_profile() else "0")
+                                .replace("@RHIZO_BLUETOOTH_ARMED@", "1" if bluetooth_armed() else "0")
+                                .replace("@RHIZO_NETWORK_LOCATION@", "1" if network_location_armed() else "0")
+                                .replace("@RHIZO_COLDBOOT_RELABEL@",
+                                         ",".join(f"{p}={lbl}" for p, lbl in coldboot_label_spec()))
+                                .replace("@RHIZO_PROBE_CLIENT@", beside("probe-client.py"))
+                                .replace("@RHIZO_PAYLOAD_DIR@/rhizo-avc-capture.sh",
+                                         beside("rhizo-avc-capture.sh")))
+    os.replace(tmp, HOST_ENFORCE_PATH)
 
-def spawn_host_primer():
-    """write the host primer and start the primer in the rhizo-host-primer scope"""
+def spawn_host_enforce():
+    """write the host enforce script and start it in the rhizo-host-enforce scope"""
     if not host_selinux_mode():
-        kmsg("RHIZO_MARKER selinuxns=host-primer-skipped")
+        kmsg("RHIZO_MARKER selinuxns=host-enforce-skipped")
         return
-    if os.environ.get("RHIZO_NO_HOST_PRIME") == "1":
-        kmsg("skipped the host primer with RHIZO_NO_HOST_PRIME=1")
+    if os.environ.get("RHIZO_NO_HOST_ENFORCE") == "1":
+        kmsg("skipped the host enforce script with RHIZO_NO_HOST_ENFORCE=1")
         return
     try:
-        _so_ms = primer_screen_off_ms()
-        write_primer_script(_so_ms)
+        _so_ms = policy_screen_off_ms()
+        write_host_enforce(_so_ms)
         import subprocess as _sp
-        _cmd = [sys.executable, HOST_PRIMER_PATH, "--sandbox-id", str(SANDBOX_ID),
+        _cmd = [sys.executable, HOST_ENFORCE_PATH, "--sandbox-id", str(SANDBOX_ID),
                 "--run-root", RUN_ROOT, "--init-pid-file", INIT_PID_FILE]
         if os.environ.get("RHIZO_POLICY_ONLY") == "1":
             _cmd.append("--no-sandbox")
@@ -1423,7 +1423,7 @@ def spawn_host_primer():
             _cmd += ["--caller-unit", os.environ["RHIZO_CALLER_UNIT"]]
         if RHIZO_UNDER_UNIT:
             _cmd = ["systemd-run", "--scope", "--collect",
-                    "--unit=rhizo-host-primer", "--quiet"] + _cmd
+                    "--unit=rhizo-host-enforce", "--quiet"] + _cmd
             _scope = next(a.split("=", 1)[1] for a in _cmd
                           if a.startswith("--unit=")) + ".scope"
             _state = _sp.run(["systemctl", "show", "-p", "ActiveState", "--value", _scope],
@@ -1433,28 +1433,28 @@ def spawn_host_primer():
                 return
         _sp.Popen(_cmd, start_new_session=True,
                   stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
-        kmsg("started the host primer")
+        kmsg("started the host enforce script")
     except Exception as e:
-        kmsg(f"failed to start the host primer ({e})")
+        kmsg(f"failed to start the host enforce script ({e})")
 
-AFTER_FLIP_DEADLINE_S = 240 + selinux_ns.RELABELLER_DEADLINE_S + 120
+AFTER_ENFORCE_DEADLINE_S = 240 + selinux_ns.RELABELLER_DEADLINE_S + 120
 
-def run_after_flip_jobs():
-    """run the host primer --after-flip if wait_for_enforce returns enforced"""
-    got = hostlock.wait_for_enforce(AFTER_FLIP_DEADLINE_S)
+def run_after_enforce_jobs():
+    """run the host enforce script --after-enforce if wait_for_enforce returns enforced"""
+    got = hostlock.wait_for_enforce(AFTER_ENFORCE_DEADLINE_S)
     if got != "enforced":
-        kmsg(f"RHIZO_MARKER after_flip=skipped reason={got or f'deadline-{AFTER_FLIP_DEADLINE_S}s'}")
+        kmsg(f"RHIZO_MARKER after_enforce=skipped reason={got or f'deadline-{AFTER_ENFORCE_DEADLINE_S}s'}")
         return 1
-    r = subprocess.run([sys.executable, HOST_PRIMER_PATH, "--after-flip", "--sandbox-id", str(SANDBOX_ID),
+    r = subprocess.run([sys.executable, HOST_ENFORCE_PATH, "--after-enforce", "--sandbox-id", str(SANDBOX_ID),
                         "--run-root", RUN_ROOT], capture_output=True, text=True, timeout=600)
-    kmsg(f"RHIZO_MARKER after_flip=ran rc={r.returncode}"
+    kmsg(f"RHIZO_MARKER after_enforce=ran rc={r.returncode}"
          + (f" err={r.stderr.strip()[-200:]!r}" if r.returncode != 0 else ""))
     return 0 if r.returncode == 0 else 1
 
-def arm_after_flip_jobs():
-    """fork a detached process that runs the after-flip jobs"""
-    if os.environ.get("RHIZO_NO_HOST_PRIME") == "1":
-        kmsg("skipped the after-flip jobs with RHIZO_NO_HOST_PRIME=1")
+def start_after_enforce_jobs():
+    """fork a detached process that runs the after-enforce jobs"""
+    if os.environ.get("RHIZO_NO_HOST_ENFORCE") == "1":
+        kmsg("skipped the after-enforce jobs with RHIZO_NO_HOST_ENFORCE=1")
         return
     mid = os.fork()
     if mid == 0:
@@ -1463,9 +1463,9 @@ def arm_after_flip_jobs():
             os.setsid()
             code = 1
             try:
-                code = run_after_flip_jobs()
+                code = run_after_enforce_jobs()
             except BaseException as e:
-                kmsg(f"RHIZO_MARKER after_flip=failed err={e!r}")
+                kmsg(f"RHIZO_MARKER after_enforce=failed err={e!r}")
             os._exit(code)
         os._exit(0)
     os.waitpid(mid, 0)
@@ -1663,7 +1663,7 @@ def ensure_supervisor_cgroup(log):
 
 
 def route_supervisor_log(log_path, log):
-    """route stdio to log_path through a parked pump"""
+    """route stdio to log_path through a pump process"""
     signal.signal(signal.SIGPIPE, signal.SIG_IGN)
     sys.stdout, sys.stderr = LogPipeStream(1), LogPipeStream(2)
     try:
@@ -1680,7 +1680,7 @@ def route_supervisor_log(log_path, log):
     return pumps
 
 
-def park_supervisor_in_host_cgroup(log):
+def move_supervisor_to_host_cgroup(log):
     """move the supervisor into SUPERVISOR_CGROUP"""
     if not os.path.isdir(SUPERVISOR_CGROUP):
         log(f"{SUPERVISOR_CGROUP} does not exist")
@@ -2449,7 +2449,7 @@ def compile_sepolicy():
             pass
         except OSError as e:
             kmsg(f"failed to unlink the init pid file ({e})")
-        spawn_host_primer()
+        spawn_host_enforce()
     else:
         kmsg(f"secilc failed rc={rc} ({err})")
         os._exit(1)
@@ -3184,7 +3184,7 @@ def setup_veth_and_nat(netns_pid):
             args = [binary] + (["-t", table] if table else [])
             for _line in run(*args, "-S", chain, check=False).stdout.splitlines():
                 _rule = _line.split()
-                if uplinks.stale_nat_rule(_rule, HOST_IF, source):
+                if uplinks.old_nat_rule(_rule, HOST_IF, source):
                     run(*args, "-D", *_rule[1:], check=False)
     try:
         wifi.destroy_pair(HOST_IF)
@@ -3198,7 +3198,7 @@ def setup_veth_and_nat(netns_pid):
             if _pair_reason:
                 wifi.disarm(_pair_reason)
                 if not wifi.clear_pair(HOST_IF):
-                    kmsg(f"RHIZO_MARKER wifi_pair_stuck={HOST_IF}")
+                    kmsg(f"RHIZO_MARKER wifi_pair_not_removed={HOST_IF}")
             run("ip","link","add",TMP_GUEST_IF,"address",GUEST_MAC,"type","veth","peer","name",HOST_IF)
             run("ip","link","set",TMP_GUEST_IF,"netns",str(netns_pid),"name",GUEST_IF)
         run("ip","addr","add",HOST_ADDR,"dev",HOST_IF)
@@ -3716,11 +3716,11 @@ def _loop_in_use(dev, table="/proc/self/mountinfo", sysblock="/sys/block", opene
 
 def release_unused_data_loops(losetup, in_use, wait_s):
     """detach the unused loops of data.img"""
-    stale = _loops_backing(RHIZO_DATA_IMG, losetup)
-    if stale is None:
+    loops = _loops_backing(RHIZO_DATA_IMG, losetup)
+    if loops is None:
         kmsg(f"failed to list the loop devices of {RHIZO_DATA_IMG}")
         return "data-img-loops-unknown"
-    for dev in stale:
+    for dev in loops:
         use = in_use(dev)
         if use:
             kmsg(f"{RHIZO_DATA_IMG} is still attached at {dev}, {use}")
@@ -3730,7 +3730,7 @@ def release_unused_data_loops(losetup, in_use, wait_s):
             kmsg(f"failed to detach data.img loop {dev} ({err})")
         else:
             kmsg(f"RHIZO_MARKER data_img_loop_detached dev={dev}")
-    left, deadline = stale, time.time() + wait_s
+    left, deadline = loops, time.time() + wait_s
     while left:
         left = _loops_backing(RHIZO_DATA_IMG, losetup)
         if left is None:
@@ -4382,17 +4382,17 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
     run_root = (run_root or RUN_ROOT).rstrip("/")
     data_img = data_img or RHIZO_DATA_IMG
     reach = (RHIZO_VENDOR_DIR, RHIZO_APEX_DIR) if reach is None else tuple(reach)
-    unmounted, lazy, stuck = 0, [], None
+    unmounted, lazy, failure = 0, [], None
     for _ in range(64):
         found = _staging_mounts(run_root, reach, table)
         if found is None:
-            stuck = f"failed to read {table}"
+            failure = f"failed to read {table}"
             break
         leaves, total = found
         if not total:
             break
         if not leaves:
-            stuck = f"{total} staging mounts under {run_root} have child mounts outside the staging"
+            failure = f"{total} staging mounts under {run_root} have child mounts outside the staging"
             break
         leaves = sorted({mp for _mid, mp in leaves})
         refused = {}
@@ -4407,14 +4407,14 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
         for mp, err in refused.items():
             lerr = umount2(mp, 2)
             if lerr != 0:
-                stuck = f"failed to unmount {mp} ({os.strerror(err)}, MNT_DETACH {os.strerror(lerr)})"
+                failure = f"failed to unmount {mp} ({os.strerror(err)}, MNT_DETACH {os.strerror(lerr)})"
                 break
             unmounted += 1
             lazy.append(f"{mp} ({os.strerror(err)})")
-        if stuck:
+        if failure:
             break
     else:
-        stuck = f"{run_root} is still mounted after 64 passes"
+        failure = f"{run_root} is still mounted after 64 passes"
 
     devs = _loops_backing(data_img, losetup, sysblock)
     detach_failed = []
@@ -4432,8 +4432,8 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
 
     if lazy:
         log(f"{who} detached lazily {', '.join(lazy)}")
-    if stuck:
-        log(f"{who} failed to release the host staging ({stuck})")
+    if failure:
+        log(f"{who} failed to release the host staging ({failure})")
     if detach_failed:
         log(f"{who} losetup -d failed for {', '.join(detach_failed)}")
     if devs is None or left is None:
@@ -4443,7 +4443,7 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
         log(f"{who} {data_img} is still attached at {' '.join(left)} after losetup -d (holders {holders})")
     vbmeta_ok = vbmeta_record is None or release_vbmeta_loop(
         vbmeta_record, vbmeta_img, losetup, sysblock, log, who)
-    ok = not stuck and devs is not None and left == [] and vbmeta_ok
+    ok = not failure and devs is not None and left == [] and vbmeta_ok
     if ok:
         log(f"{who} host staging released unmounted={unmounted} root={run_root} "
             f"reach={' '.join(reach) or 'none'} data.img loop {' '.join(devs) if devs else 'none'} detached")
@@ -4556,21 +4556,21 @@ def kill_cgroup_tree(root, keep, log):
     return ok
 
 
-SANDBOX_SWEEP_WAIT_S = 10
+SANDBOX_KILL_WAIT_S = 10
 
 
-def sweep_sandbox_cgroups(log, wait_s=None):
+def kill_sandbox_cgroups(log, wait_s=None):
     """kill the sandbox cgroups and return the pids left"""
     root = stack_cgroup()
     if root is None or not os.path.isdir(root):
-        log(f"no stack cgroup to sweep ({root})")
+        log(f"no stack cgroup at {root}")
         return None
     keep = tuple(p for p in (recorded_pid(), os.getpid()) if p)
     left = cgroup_tree_pids(root, skip=keep)
     if left:
         log(f"kill {len(left)} sandbox processes in {root} ({left[:8]})")
         kill_cgroup_tree(root, keep, log)
-    deadline = time.time() + (SANDBOX_SWEEP_WAIT_S if wait_s is None else wait_s)
+    deadline = time.time() + (SANDBOX_KILL_WAIT_S if wait_s is None else wait_s)
     while left and time.time() < deadline:
         time.sleep(0.1)
         left = cgroup_tree_pids(root, skip=keep)
@@ -4682,7 +4682,7 @@ def release_staging_verb():
         return 1
     if not owns:
         return 0
-    left = sweep_sandbox_cgroups(kmsg)
+    left = kill_sandbox_cgroups(kmsg)
     stopped = stop_companion_units(SANDBOX_ID, kmsg)
     if stack_cgroup_populated() is False:
         wifi.release_instance()
@@ -4706,7 +4706,7 @@ def system_is_shutting_down(run=subprocess.run):
     return out.strip() == "stopping"
 
 
-def reap_resident_supervisor_if_shutting_down(shutting_down=system_is_shutting_down):
+def kill_resident_supervisor_if_shutting_down(shutting_down=system_is_shutting_down):
     """SIGKILL the recorded resident supervisor at shutdown"""
     if not RHIZO_RESIDENT_G:
         return
@@ -4717,7 +4717,7 @@ def reap_resident_supervisor_if_shutting_down(shutting_down=system_is_shutting_d
         kmsg("system is stopping, no resident supervisor recorded")
         return
     if not pid_is_live(sup, kmsg):
-        kmsg(f"system is stopping, recorded supervisor {sup} is not live")
+        kmsg(f"system is stopping, recorded supervisor {sup} is not running")
         return
     try:
         os.kill(sup, signal.SIGKILL)
@@ -4731,7 +4731,7 @@ def policy_stop_verb():
     if os.geteuid() != 0:
         kmsg("policy-stop euid is not 0")
         return 1
-    reap_resident_supervisor_if_shutting_down()
+    kill_resident_supervisor_if_shutting_down()
     return 0
 
 
@@ -4800,16 +4800,16 @@ def androidd_stop():
         except OSError:
             return None
 
-    def _settle():
-        """wait for the supervisor to finish parking"""
+    def _wait_supervisor_idle():
+        """wait up to 30s for an idle supervisor"""
         if not RHIZO_RESIDENT_DISPATCH:
             return
         for _ in range(120):
             if resident_g_pid():
-                kmsg("androidd-stop: supervisor parked, stack is stopped")
+                kmsg("androidd-stop: supervisor idle, stack is stopped")
                 return
             time.sleep(0.25)
-        kmsg("androidd-stop: supervisor never parked within 30s")
+        kmsg("androidd-stop: supervisor is not idle after 30s")
 
     try:
         kmsg(f"androidd-stop pid={os.getpid()}")
@@ -4870,7 +4870,7 @@ def androidd_stop():
             if r is not None and r.returncode != 0:
                 kmsg(f"nsenter setprop sys.powerctl=shutdown rc={r.returncode}")
         if not stack_up:
-            _settle()
+            _wait_supervisor_idle()
             return 0
         kmsg(f"sandbox cgroup pids={_cgroup_pid_count()} at setprop")
         if deadline is None:
@@ -4882,7 +4882,7 @@ def androidd_stop():
                     kmsg(f"init pid={pid} exited, "
                          + ("cgroup is empty" if _confirmed_empty
                             else "failed to read the cgroup"))
-                    _settle()
+                    _wait_supervisor_idle()
                     return 0
                 kmsg(f"init pid={pid} exited, cgroup is still populated after 10s")
                 break
@@ -4900,7 +4900,7 @@ def androidd_stop():
                     kmsg(f"init pid={pid} exited after SIGKILL, "
                          + ("cgroup is empty" if _confirmed_empty
                             else "failed to read the cgroup"))
-                    _settle()
+                    _wait_supervisor_idle()
                     return 0
                 kmsg(f"init pid={pid} exited after SIGKILL, cgroup is still populated")
                 return 1
@@ -4981,7 +4981,7 @@ def policy_is_loaded():
 
 
 def resident_g_pid():
-    """return the parked supervisor's pid"""
+    """return the idle supervisor's pid"""
     pid = recorded_pid()
     if pid is None:
         return None
@@ -5000,7 +5000,7 @@ def resident_g_pid():
 
 
 def _supervisor_exit_status(sup):
-    """reap an ended supervisor without blocking"""
+    """return the wait status of an exited supervisor, or None"""
     try:
         pid, status = os.waitpid(sup, os.WNOHANG)
     except (ChildProcessError, OSError):
@@ -5031,8 +5031,8 @@ def i_am_recorded_supervisor():
     return recorded_pid() == os.getpid()
 
 
-def recorded_g_alive():
-    """return whether the recorded supervisor pid is still a live launcher"""
+def recorded_g_running():
+    """return whether the recorded supervisor pid runs the launcher"""
     pid = recorded_pid()
     if pid is None:
         return False
@@ -5157,7 +5157,7 @@ def code_identity_matches(recorded):
 
 
 def supervisor_busy(pid, handoff_dir=None):
-    """return why a parked supervisor is busy, or None"""
+    """return the pending work of an idle supervisor, or None"""
     handoff_dir = handoff_dir or HANDOFF_DIR
     try:
         entries = [n for n in os.listdir(handoff_dir) if not n.startswith(".")]
@@ -5174,29 +5174,29 @@ def supervisor_busy(pid, handoff_dir=None):
         return f"failed to read /proc/{pid}/status ({e})"
     usr1 = 1 << (signal.SIGUSR1 - 1)
     if len(pending) != 2 or any(int(m, 16) & usr1 for m in pending):
-        return f"a wake is pending ({' '.join(pending) or 'no mask'})"
+        return f"SIGUSR1 is pending ({' '.join(pending) or 'no mask'})"
     return None
 
 
-def release_stale_supervisor(pid, code, log, handoff_dir=None):
-    """end a parked supervisor running other code"""
+def kill_outdated_supervisor(pid, code, log, handoff_dir=None):
+    """kill an idle supervisor running other code"""
     try:
         fd = os.pidfd_open(pid)
     except ProcessLookupError:
-        log(f"stale supervisor {pid} is not running")
+        log(f"recorded supervisor {pid} is not running")
         return False
     try:
         if not runs_this_launcher(pid):
-            log(f"stale supervisor {pid} does not run {os.path.basename(sys.argv[0])}")
+            log(f"recorded supervisor {pid} does not run {os.path.basename(sys.argv[0])}")
             return False
         try:
             state = supervisor_state()
         except OSError as e:
             state = f"unreadable:{e.errno}"
-        busy = None if state != "parked" else supervisor_busy(pid, handoff_dir)
-        if state != "parked" or busy:
-            log(f"RHIZO_MARKER selinuxns=supervisor-stale pid={pid} recorded={code or '<none>'} "
-                f"installed={LOADED_CODE_ID} state={state} sigkill=0 ({busy or 'not parked'})")
+        busy = None if state != "idle" else supervisor_busy(pid, handoff_dir)
+        if state != "idle" or busy:
+            log(f"RHIZO_MARKER selinuxns=supervisor-outdated pid={pid} recorded={code or '<none>'} "
+                f"installed={LOADED_CODE_ID} state={state} sigkill=0 ({busy or 'not idle'})")
             return False
         signal.pidfd_send_signal(fd, signal.SIGKILL)
         select.select([fd], [], [], 5)
@@ -5207,8 +5207,8 @@ def release_stale_supervisor(pid, code, log, handoff_dir=None):
             os.unlink(G_PID_FILE)
     except (OSError, ValueError) as e:
         log(f"failed to remove {G_PID_FILE} ({e})")
-    log(f"RHIZO_MARKER selinuxns=supervisor-stale pid={pid} recorded={code or '<none>'} "
-        f"installed={LOADED_CODE_ID} state=parked sigkill=1")
+    log(f"RHIZO_MARKER selinuxns=supervisor-outdated pid={pid} recorded={code or '<none>'} "
+        f"installed={LOADED_CODE_ID} state=idle sigkill=1")
     return True
 
 
@@ -5228,11 +5228,11 @@ def recorded_pid():
     return record[0]
 
 
-def may_record_supervisor(dom, recorded, recorded_alive, parent_pid):
+def may_record_supervisor(dom, recorded, recorded_running, parent_pid):
     """return whether the supervisor writes G_PID_FILE"""
     if host_selinux_mode():
         return dom == "kernel" or dom.startswith("u:r:kernel:")
-    return not recorded_alive or recorded == parent_pid
+    return not recorded_running or recorded == parent_pid
 
 
 def record_refusal_unless_final(reason, records_dir=SELINUXNS_RECORDS_DIR, keep=hostlock.is_final_verdict):
@@ -5255,7 +5255,7 @@ def record_refusal_unless_final(reason, records_dir=SELINUXNS_RECORDS_DIR, keep=
 def wait_status_word(status):
     """return a wait status as a word"""
     if status is None:
-        return "gone"
+        return "exited"
     if os.WIFEXITED(status):
         return f"exit-{os.WEXITSTATUS(status)}"
     return f"signal-{os.WTERMSIG(status)}" if os.WIFSIGNALED(status) else f"status-{status}"
@@ -5411,7 +5411,7 @@ def release_host_lock_permissive(fd, deadline_s=60, poll_s=0.25):
                 kmsg(f"host lock released permissive verdict={verdict}")
                 return
             loaded = verdict == "permissive"
-        sup = recorded_g_alive()
+        sup = recorded_g_running()
         if loaded and sup:
             break
         time.sleep(poll_s)
@@ -5422,7 +5422,7 @@ def release_host_lock_permissive(fd, deadline_s=60, poll_s=0.25):
 
 
 def await_resident_g(seconds=60):
-    """wait for the parked supervisor and return the supervisor pid, or None"""
+    """wait for an idle supervisor and return the supervisor pid, or None"""
     try:
         record = read_supervisor_record()
     except (OSError, ValueError) as e:
@@ -5448,26 +5448,26 @@ def await_resident_g(seconds=60):
         except (OSError, ValueError) as e:
             code = f"unreadable:{e!r}"
         if not code_identity_matches(code):
-            release_stale_supervisor(pid, code, kmsg)
+            kill_outdated_supervisor(pid, code, kmsg)
             return None
     if refusal:
         kmsg(f"recorded supervisor {pid} refused ({refusal})")
         return None
-    kmsg(f"waiting for supervisor {pid} to park")
+    kmsg(f"waiting for supervisor {pid} to be idle")
     for _ in range(seconds * 4):
         rg = resident_g_pid()
         if rg:
             return rg
         if not pid_is_live(pid, kmsg):
-            kmsg(f"supervisor {pid} exited before parking")
+            kmsg(f"supervisor {pid} exited, expected idle")
             return None
         time.sleep(0.25)
-    kmsg(f"supervisor {pid} did not park in {seconds}s")
+    kmsg(f"supervisor {pid} is not idle after {seconds}s")
     return None
 
 
 def drain_handoffs(handoff_dir, active_ids, pid_is_live=pid_is_live, log=lambda *_: None):
-    """claim the handoff entries not in active_ids"""
+    """read and unlink the handoff entries not in active_ids"""
     claimed = []
     try:
         names = os.listdir(handoff_dir)
@@ -5492,7 +5492,7 @@ def drain_handoffs(handoff_dir, active_ids, pid_is_live=pid_is_live, log=lambda 
         try:
             os.unlink(path)
         except OSError as e:
-            log(f"failed to unlink claimed handoff entry {name} ({e})")
+            log(f"failed to unlink handoff entry {name} ({e})")
         if len(raw) != 2 or not raw[0].isdigit():
             log(f"handoff entry {name} is malformed ({raw!r})")
             continue
@@ -5530,7 +5530,7 @@ def release_namespace_holder(holder_fd, pid, log):
         signal.pidfd_send_signal(holder_fd, signal.SIGKILL)
         log(f"killed the namespace holder {pid}")
     except ProcessLookupError:
-        log(f"namespace holder {pid} is already reaped")
+        log(f"namespace holder {pid} already exited")
     except OSError as e:
         log(f"failed to kill the namespace holder {pid} ({e})")
     finally:
@@ -5593,9 +5593,9 @@ def _join_and_exec_init(pid, entry, instance_id):
                 selinux_ns.record_verdict("pending", records_fd)
                 selinux_ns.record_android_enforce("0", records_fd)
                 try:
-                    write_primer_script()
+                    write_host_enforce()
                 except OSError as e:
-                    kmsg(f"RHIZO_MARKER selinuxns=pass-failed name=write-primer-script err={e!r}")
+                    kmsg(f"RHIZO_MARKER selinuxns=pass-failed name=write-host-enforce err={e!r}")
                 keeper = selinux_ns.find_view_keeper(pid)
                 if keeper is not None:
                     keeper_fd = os.pidfd_open(keeper)
@@ -5815,7 +5815,7 @@ def hand_off_to_supervisor(sup, fd, dir_fd, tmp_name, pid1, entry, instance_id, 
     reason = [] if reason is None else reason
     try:
         if fd < 0 or dir_fd < 0:
-            kmsg(f"handoff to supervisor {sup} failed, no pre-pivot descriptor")
+            kmsg(f"handoff to supervisor {sup} failed, no descriptor from before pivot_root")
             reason.append("no-descriptor")
             return False
         try:
@@ -5841,11 +5841,11 @@ def hand_off_to_supervisor(sup, fd, dir_fd, tmp_name, pid1, entry, instance_id, 
             try:
                 os.unlink(str(instance_id), dir_fd=dir_fd)
             except FileNotFoundError:
-                kmsg(f"handoff entry {instance_id} is already claimed")
+                kmsg(f"handoff entry {instance_id} is absent")
             except OSError as ue:
                 kmsg(f"failed to unlink handoff entry {instance_id} ({ue})")
             return False
-        kmsg(f"handed the pivoted namespaces (pid1={pid1}) to supervisor {sup} for instance {instance_id}")
+        kmsg(f"sent the namespaces of pid1={pid1} to supervisor {sup} for instance {instance_id}")
         return True
     finally:
         if dir_fd >= 0:
@@ -5877,7 +5877,7 @@ def describe_sandbox_cgroups():
 
 
 def hold_pid_namespace_open(fatal_child=None):
-    """wait on SIGCHLD and reap orphans in the sandbox pid namespace"""
+    """wait for SIGCHLD and call waitpid in the sandbox pid namespace"""
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGCHLD})
     while True:
         while True:
@@ -5992,9 +5992,9 @@ def _policy_only_load(slog):
     return True, digest, len(policy_bytes)
 
 
-def _wait_for_primer_flip(slog, deadline_s=500):
-    """wait for /run/rhizo-primer-flipped with enforce=1"""
-    marker = "/run/rhizo-primer-flipped"
+def _wait_for_host_enforce(slog, deadline_s=500):
+    """wait for /run/rhizo-enforce-result with enforce=1"""
+    marker = "/run/rhizo-enforce-result"
     deadline = time.time() + deadline_s
     while time.time() < deadline:
         if os.path.exists(marker):
@@ -6011,11 +6011,11 @@ def _wait_for_primer_flip(slog, deadline_s=500):
     except OSError as e:
         return False, f"failed to read {marker} ({e})"
     enforce = fields.get("enforce", "?")
-    stuck = fields.get("still_in_kernel_domain", "")
+    in_kernel = fields.get("still_in_kernel_domain", "")
     if enforce != "1":
         return False, f"{marker} enforce={enforce}, expected 1"
-    if stuck:
-        return False, f"{marker} still_in_kernel_domain={stuck}"
+    if in_kernel:
+        return False, f"{marker} still_in_kernel_domain={in_kernel}"
     return True, f"enforce={enforce} still_in_kernel_domain=none"
 
 
@@ -6092,7 +6092,7 @@ def _verify_earlier_load(deadline_s=30, poll_s=0.5):
     if missing:
         kmsg(f"--policy-only failed after {deadline_s}s ({'; '.join(missing)})")
         return 1
-    sup = "alive" if recorded_g_alive() else "none"
+    sup = "running" if recorded_g_running() else "none"
     if os.path.exists(POLICY_LOADED_STATE):
         kmsg(f"--policy-only policy is already recorded in {POLICY_LOADED_STATE}, "
              f"pid1=u:r:rhizo_host:s0 enforce=1 supervisor={sup}")
@@ -6104,7 +6104,7 @@ def _verify_earlier_load(deadline_s=30, poll_s=0.5):
     return 0
 
 
-def policy_only_must_park(load_ok, policy_loaded):
+def policy_only_loaded(load_ok, policy_loaded):
     """return whether load_ok or policy_loaded"""
     return load_ok or policy_loaded
 
@@ -6118,7 +6118,7 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
         _dom0 = open("/proc/self/attr/current").read().strip("\0\n")
     except OSError:
         _dom0 = "unknown"
-    recorded = may_record_supervisor(_dom0, recorded_pid(), recorded_g_alive(), os.getppid())
+    recorded = may_record_supervisor(_dom0, recorded_pid(), recorded_g_running(), os.getppid())
     if recorded:
         try:
             open(SUPERVISOR_STATE, "w").write("starting")
@@ -6133,7 +6133,7 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
     dom = _dom0
     if not recorded:
         kmsg(f"skipped the supervisor record, domain {dom} is not kernel" if host_selinux_mode()
-             else f"skipped the supervisor record, supervisor {recorded_pid()} is alive")
+             else f"skipped the supervisor record, supervisor {recorded_pid()} is running")
     else:
         try:
             record_supervisor_pid()
@@ -6173,8 +6173,8 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
                 ok, digest, byte_count = _policy_only_load(slog)
                 detail = f"sha256={digest} bytes={byte_count}" if ok else "_policy_only_load failed"
                 if ok:
-                    ok, flip_detail = _wait_for_primer_flip(slog)
-                    detail = f"{detail} {flip_detail}" if ok else flip_detail
+                    ok, enforce_detail = _wait_for_host_enforce(slog)
+                    detail = f"{detail} {enforce_detail}" if ok else enforce_detail
                     if ok:
                         _write_policy_loaded_state(digest, byte_count)
                 if ready_fd is not None:
@@ -6187,7 +6187,7 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
                     except OSError:
                         pass
                     ready_fd = None
-                if not ok and policy_only_must_park(ok, policy_is_loaded()):
+                if not ok and policy_only_loaded(ok, policy_is_loaded()):
                     slog(f"--policy-only failed after the load ({detail})")
                 elif not ok:
                     slog(f"--policy-only load failed ({detail})")
@@ -6202,41 +6202,41 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
                 slog(("sandbox ended" if build_sandbox else "policy load finished") +
                      ", supervisor is not the recorded one")
                 os._exit(0)
-            in_host_cgroup = park_supervisor_in_host_cgroup(slog)
-        _state("parked" if not active else
+            in_host_cgroup = move_supervisor_to_host_cgroup(slog)
+        _state("idle" if not active else
                "active:" + ",".join(str(i) for i, *_ in active.values()))
         try:
             blk = [l.split()[1] for l in open("/proc/self/status") if l.startswith("SigBlk:")][0]
         except (OSError, IndexError):
             blk = "?"
-        slog(f"parked sigblk={blk}")
+        slog(f"idle sigblk={blk}")
         sig = signal.sigwait({signal.SIGUSR1, signal.SIGCHLD})
         _state("waking")
-        slog(f"woke on signal {sig}")
+        slog(f"received signal {sig}")
 
         while True:
             try:
-                reaped_pid, status = os.waitpid(-1, os.WNOHANG)
+                exited_pid, status = os.waitpid(-1, os.WNOHANG)
             except ChildProcessError:
                 break
-            if reaped_pid == 0:
+            if exited_pid == 0:
                 break
-            reaped = active.pop(reaped_pid, None)
-            if reaped is None:
-                slog(f"reaped {reaped_pid} (status={status}), not a tracked joiner")
-                if reaped_pid == first_g and end_fd >= 0:
+            exited_joiner = active.pop(exited_pid, None)
+            if exited_joiner is None:
+                slog(f"process {exited_pid} exited (status={status}), not a tracked joiner")
+                if exited_pid == first_g and end_fd >= 0:
                     report_sandbox_end(end_fd, status, slog)
                     end_fd = -1
                 continue
-            instance_id, gg_pid, gg_fd = reaped
-            slog(f"joiner {reaped_pid} for instance {instance_id} exited (status={status})")
+            instance_id, gg_pid, gg_fd = exited_joiner
+            slog(f"joiner {exited_pid} for instance {instance_id} exited (status={status})")
             if not host_selinux_mode() and not (os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0):
                 record_refusal_unless_final(f"joiner-{wait_status_word(status)}",
                                             core.paths_for(instance_id).records_dir, keep=start_ended)
             release_namespace_holder(gg_fd, gg_pid, slog)
 
         if not in_host_cgroup:
-            in_host_cgroup = park_supervisor_in_host_cgroup(slog)
+            in_host_cgroup = move_supervisor_to_host_cgroup(slog)
         claimed = drain_handoffs(HANDOFF_DIR, {i for i, *_ in active.values()}, log=slog)
         for instance_id, pid1, hentry in claimed:
             slog(f"taking the handoff from {pid1} for instance {instance_id}")
@@ -6261,11 +6261,11 @@ def run_kernel_domain_supervisor(entry, build_sandbox=True, ready_fd=None, end_f
             slog(f"forked joiner {joiner_pid} for instance {instance_id}'s "
                  f"handoff from {pid1}")
         if not claimed:
-            slog("0 handoff entries claimed")
+            slog("0 handoff entries read")
 
 
 def policy_only_verb():
-    """load the policy, flip enforcement and park a supervisor"""
+    """load the policy, set enforce=1 and start a supervisor"""
     if os.geteuid() != 0:
         sys.exit("root")
     if not host_selinux_mode():
@@ -6310,7 +6310,7 @@ def policy_only_verb():
         except OSError:
             pass
     if ready.startswith(b"ok "):
-        kmsg(f"--policy-only {ready.decode(errors='replace').strip()}, supervisor {sup} parked")
+        kmsg(f"--policy-only {ready.decode(errors='replace').strip()}, supervisor {sup} is idle")
         return 0
     detail = ready.decode(errors="replace").strip() or \
         "no result from the supervisor after 560s"
@@ -6453,7 +6453,7 @@ def arm_host_lock_releaser(host_lock_fd):
         if _lock_releaser == 0:
             os.setsid()
             if RHIZO_ENFORCING:
-                hostlock.release_when_ready(host_lock_fd, recorded_g_alive, kmsg)
+                hostlock.release_when_ready(host_lock_fd, recorded_g_running, kmsg)
             else:
                 release_host_lock_permissive(host_lock_fd)
             os._exit(0)
@@ -6471,7 +6471,7 @@ def main():
         core.share_run_dir(WAYLAND_RUN_DIR)
     os.environ.setdefault("RHIZO_CALLER_UNIT", current_service_unit())
     phase("B", "launcher_start")
-    core.set_write_primer_script(write_primer_script)
+    core.set_write_host_enforce(write_host_enforce)
     mode = selinux_ns.selinux_mode()
     if mode.startswith("refuse:"):
         reason = mode[len("refuse:"):]
@@ -6484,7 +6484,7 @@ def main():
     if not host_selinux_mode():
         hold_start_lock_or_refuse()
         reset_namespace_start_records()
-        arm_after_flip_jobs()
+        start_after_enforce_jobs()
     _host_lock_fd = acquire_host_global_phase()
     if _host_lock_fd is not None:
         arm_host_lock_releaser(_host_lock_fd)
@@ -6502,18 +6502,18 @@ def main():
     if RHIZO_RESIDENT_DISPATCH:
         rg = await_resident_g()
         if rg:
-            kmsg(f"supervisor {rg} is parked")
-        if not recorded_g_alive():
+            kmsg(f"supervisor {rg} is idle")
+        if not recorded_g_running():
             try:
                 os.unlink(G_PID_FILE)
-                kmsg("removed the G_PID_FILE of a dead supervisor")
+                kmsg("removed G_PID_FILE, the recorded supervisor is not running")
             except FileNotFoundError:
                 pass
             except OSError as e:
                 kmsg(f"failed to remove {G_PID_FILE} ({e})")
     if RHIZO_RESIDENT_G:
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1, signal.SIGTERM})
-        if not recorded_g_alive():
+        if not recorded_g_running():
             try:
                 dom = open("/proc/self/attr/current").read().strip("\0\n")
             except OSError:
@@ -6625,7 +6625,7 @@ def run_sandbox(entry):
         os.close(net_r); os.close(veth_w)
         if RHIZO_RESIDENT_G:
             signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1, signal.SIGTERM})
-        if RHIZO_RESIDENT_G and not recorded_g_alive():
+        if RHIZO_RESIDENT_G and not recorded_g_running():
             try:
                 dom = open("/proc/self/attr/current").read().strip("\0\n")
             except OSError:
@@ -6773,16 +6773,16 @@ def run_sandbox(entry):
                         _new_fd = os.open("/dev/kmsg", os.O_WRONLY | os.O_CLOEXEC)
                         break
                     except OSError as e:
-                        kmsg(f"failed to reopen /dev/kmsg after the pivot, attempt {_attempt} ({e})")
+                        kmsg(f"failed to reopen /dev/kmsg after pivot_root, attempt {_attempt} ({e})")
                         time.sleep(0.2)
                 if _new_fd >= 0:
                     _old_fd = core.swap_kmsg_fd(_new_fd)
-                    kmsg(f"post-pivot kmsg fd swapped ({_old_fd} -> {_new_fd})")
+                    kmsg(f"replaced the kmsg fd after pivot_root ({_old_fd} -> {_new_fd})")
                     try:
                         _lbl = os.getxattr("/dev/kmsg", "security.selinux").decode()
-                        kmsg(f"post-pivot /dev/kmsg label={_lbl}")
+                        kmsg(f"/dev/kmsg after pivot_root label={_lbl}")
                     except OSError as e:
-                        kmsg(f"post-pivot /dev/kmsg getxattr failed ({e})")
+                        kmsg(f"getxattr of /dev/kmsg after pivot_root failed ({e})")
                     if _old_fd is not None:
                         try: os.close(_old_fd)
                         except OSError: pass
@@ -6795,9 +6795,9 @@ def run_sandbox(entry):
                                                   reason=_hoff_reason) and _ns_handoff:
                         refuse_handoff(gg, f"handoff-{_hoff_reason[0] if _hoff_reason else 'failed'}", _verdict_dir)
             elif _piv_ready:
-                kmsg("gg exited before the pivot")
+                kmsg("gg exited before pivot_root")
                 if _handoff_to:
-                    kmsg(f"skipped the handoff to {_handoff_to}, gg exited before the pivot")
+                    kmsg(f"skipped the handoff to {_handoff_to}, gg exited before pivot_root")
                     if _ns_handoff:
                         selinux_ns.record_verdict("refused:holder-exited-before-handoff", _verdict_dir)
                     if _hoff_fd >= 0:
@@ -6810,11 +6810,11 @@ def run_sandbox(entry):
                         try: os.close(_hoff_dfd)
                         except OSError: pass
             else:
-                kmsg("no pivot signal after 30s")
+                kmsg("no pivot_root signal after 30s")
                 if _handoff_to:
-                    kmsg(f"skipped the handoff to {_handoff_to}, no pivot signal from gg")
+                    kmsg(f"skipped the handoff to {_handoff_to}, no pivot_root signal from gg")
                     if _ns_handoff:
-                        refuse_handoff(gg, "holder-never-pivoted", _verdict_dir)
+                        refuse_handoff(gg, "holder-no-pivot-root", _verdict_dir)
                     if _hoff_fd >= 0:
                         try: os.close(_hoff_fd)
                         except OSError: pass
@@ -6838,12 +6838,12 @@ def run_sandbox(entry):
             _fence = (start_fence_or_kill(_input_registry, _kill_for_fence, labels=_input_labels,
                                           devmap=core.device_filter_map())
                       if _piv_signal else None)
-            kmsg("RHIZO_POSTFLIP_KMSG_SELFTEST")
+            kmsg("RHIZO_POST_ENFORCE_KMSG_SELFTEST")
             notified = not RHIZO_UNDER_UNIT
             watched = "the namespace holder" if _handoff_to else "init(pid1)"
             _boot_watch = BootMarkerWatch()
             _booted = False
-            _last_alive_log = 0.0
+            _last_running_log = 0.0
             _relay = _battery if _piv_signal and relay_step(_battery, "begin", default=False) else None
             while True:
                 if fence_wait_step(_gg_fd, _fence, None if _booted and _relabel != "pending" else 0.5,
@@ -6863,7 +6863,7 @@ def run_sandbox(entry):
                             try:
                                 os.write(_first_w, b"1")
                             except OSError as e:
-                                kmsg(f"failed to write the first-flip byte ({e!r})")
+                                kmsg(f"failed to write the enforce byte ({e!r})")
                             os.close(_first_w)
                             _first_w = -1
                 if not _booted and _boot_watch.seen():
@@ -6891,10 +6891,10 @@ def run_sandbox(entry):
                             kmsg("sd_notify READY=1 returned True")
                         else:
                             kmsg("sd_notify READY=1 returned False")
-                    kmsg(f"{watched} alive, boot completed")
+                    kmsg(f"{watched} is running, boot completed")
                     continue
-                if not _booted and time.time() - _last_alive_log >= 5:
-                    kmsg(f"{watched} alive"); _last_alive_log = time.time()
+                if not _booted and time.time() - _last_running_log >= 5:
+                    kmsg(f"{watched} is running"); _last_running_log = time.time()
             if _battery is not None:
                 _battery.close()
             try:
@@ -6925,7 +6925,7 @@ def run_sandbox(entry):
                 _joiner_verdict = selinux_ns.read_verdict(_verdict_dir)
                 _relabel = selinux_ns.handoff_outcome(_joiner_verdict)
         except BaseException as _e:
-            kmsg(f"g died post-pivot {_e.__class__.__name__} ({_e})")
+            kmsg(f"g raised after pivot_root {_e.__class__.__name__} ({_e})")
             if _relabel == "pending" or (_relabel == "none" and _done_r >= 0 and not _ns_handoff):
                 _reason = "relabeller-watcher-raised" if _relabel == "pending" else f"g-raised-{_e.__class__.__name__}"
                 _relabel = "failed"
@@ -6941,11 +6941,11 @@ def run_sandbox(entry):
                 try:
                     signal.pidfd_send_signal(_gg_fd, signal.SIGKILL)
                 except OSError as _ke:
-                    kmsg(f"failed to kill the flipped sandbox after g raised ({_ke!r})")
+                    kmsg(f"failed to kill the enforcing sandbox after g raised ({_ke!r})")
                 try:
                     os.waitpid(gg, 0)
                 except ChildProcessError as _we:
-                    kmsg(f"flipped sandbox {gg} is already reaped ({_we!r})")
+                    kmsg(f"waitpid failed on sandbox {gg} ({_we!r})")
                 _gg_exited = True
         if _verdict_dir >= 0 and not _ns_handoff and (_gg_exited or _relabel not in ("enforced", "permissive")):
             selinux_ns.record_start_end(selinux_ns.verdict_for(_relabel, _reason), _verdict_dir)
@@ -6973,7 +6973,7 @@ def run_sandbox(entry):
             report_netbridged_liveness()
     if RHIZO_RESIDENT_DISPATCH and i_am_recorded_supervisor():
         _g_reason = []
-        if _first_r >= 0 and selinux_ns.wait_first_flip(_first_r, g, reasons=_g_reason) == "refused":
+        if _first_r >= 0 and selinux_ns.wait_first_enforce(_first_r, g, reasons=_g_reason) == "refused":
             record_refusal_unless_final(_g_reason[0])
             refuse_start()
         kmsg(f"sandbox up, holder {g}")
@@ -6992,7 +6992,7 @@ if __name__=="__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "release-staging":
         sys.exit(release_staging_verb())
     if len(sys.argv) > 3 and sys.argv[1] == "selinuxns-relabeller":
-        os._exit(selinux_ns.run_handoff_relabeller(NEWROOT, coldboot_primer_spec(), int(sys.argv[2]),
+        os._exit(selinux_ns.run_handoff_relabeller(NEWROOT, coldboot_label_spec(), int(sys.argv[2]),
                                                         int(sys.argv[3]),
                                                         int(sys.argv[4]) if len(sys.argv) > 4 else -1))
     if len(sys.argv) > 2 and sys.argv[1] == "prepare-tree":

@@ -19,7 +19,7 @@ struct FunctionalOptions {
 
 struct FunctionalReport {
   uint32_t total_ms = 0;
-  bool wedged = false;
+  bool timed_out = false;
   std::vector<std::string> log;
 };
 

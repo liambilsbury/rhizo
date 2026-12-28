@@ -48,10 +48,9 @@ static int64_t now_monotonic_ns(void) {
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
-// write a prefixed message to stderr
+// write a message to stderr
 static void logmsg(const char *fmt, ...) {
     va_list ap;
-    fprintf(stderr, "[rhizo-streamd] ");
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
@@ -128,12 +127,8 @@ static enum stream_codec pick_codec(VADisplay dpy, const char *forced, int allow
 // print the H.264 patent notice
 static void print_h264_patent_disclosure(void) {
     fprintf(stderr,
-        "rhizo-streamd: --codec h264 was requested. H.264/AVC decode and encode\n"
-        "are covered by patent pools (MPEG LA's AVC pool, and Access Advance's\n"
-        "HEVC/AVC pool) independent of any copyright question. This project has\n"
-        "not sought or obtained a patent license for either pool, and ships no\n"
-        "clause claiming one. Proceeding because --codec h264 was passed\n"
-        "explicitly; the default codec remains VP9.\n");
+        "H.264 encode and decode are covered by the MPEG LA and Access Advance patent pools\n"
+        "Rhizo has not sought or obtained a patent license for either pool\n");
 }
 
 static uint32_t va_fourcc_for_drm(uint32_t drm) {

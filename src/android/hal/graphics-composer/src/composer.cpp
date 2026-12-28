@@ -300,7 +300,7 @@ struct HeldBuffer {
     return *this;
   }
   // store dupFd and the inode of dupFd
-  void Adopt(int dupFd) {
+  void Store(int dupFd) {
     Reset();
     fd = dupFd;
     if (fd < 0) return;
@@ -1223,7 +1223,7 @@ class RhizoComposerClient : public BnComposerClient {
     DisplayState* ds = FindLocked(display);
     if (!ds) return badDisplay();
     for (auto& kv : ds->layers) kv.second.Reset();
-    ds->readback.Adopt(dup(v.fd));
+    ds->readback.Store(dup(v.fd));
     ds->readback.decoded = v.decoded;
     return ok();
   }
@@ -1705,7 +1705,7 @@ class RhizoComposerClient : public BnComposerClient {
           NhView v = ViewNativeHandle(*b.handle);
           if (v.fd >= 0 && v.decoded.valid) {
             HeldBuffer& hb = ls.slots[b.slot];
-            hb.Adopt(dup(v.fd));
+            hb.Store(dup(v.fd));
             hb.decoded = v.decoded;
           }
         }
@@ -1802,7 +1802,7 @@ class RhizoComposerClient : public BnComposerClient {
     if (sit == ls.slots.end() || sit->second.fd < 0) return;
     const int32_t wlSlot = kDeviceSlotBase + ls.slot;
     if (ds.lastDeviceSlot >= 0 && !wayland_.SlotReleased(ds.id, ds.lastDeviceSlot)) ds.releaseHeld++;
-    ds.current.Adopt(dup(sit->second.fd));
+    ds.current.Store(dup(sit->second.fd));
     ds.current.decoded = sit->second.decoded;
     ds.presentCount++;
     ds.deviceFrames++;
@@ -2057,7 +2057,7 @@ class RhizoComposerClient : public BnComposerClient {
         return;
       }
       HeldBuffer& slot = ds.clientTargetSlots[buf.slot];
-      slot.Adopt(dup(v.fd));
+      slot.Store(dup(v.fd));
       slot.decoded = v.decoded;
       fd = slot.fd;
       decoded = &slot.decoded;
@@ -2092,7 +2092,7 @@ class RhizoComposerClient : public BnComposerClient {
             (long long)st.st_size);
     }
 
-    ds.current.Adopt(dup(fd));
+    ds.current.Store(dup(fd));
     ds.current.decoded = *decoded;
     ds.clientFrames++;
 
@@ -2966,7 +2966,7 @@ class RhizoComposerClient : public BnComposerClient {
       klogf("display %lld created with no IComposerCallback registered",
             static_cast<long long>(id));
     }
-    if (wayland) wayland_.KickVsync(id);
+    if (wayland) wayland_.RequestVsync(id);
     uinput_.Create(id, port, width, height);
 
     if (claimed) {
@@ -2994,7 +2994,7 @@ class RhizoComposerClient : public BnComposerClient {
   }
 
   // erase the input state of a display
-  void ForgetDisplayInputState(int64_t id) {
+  void ClearDisplayInputState(int64_t id) {
     lastPointerAbs_.erase(id);
     androidPointer_.erase(id);
     pointerRemainder_.erase(id);
@@ -3035,8 +3035,8 @@ class RhizoComposerClient : public BnComposerClient {
       if (wasWayland) {
         wayland_.DestroyDisplay(id);
         uinput_.Destroy(id);
-    ForgetDisplayInputState(id);
-        ForgetDisplayInputState(id);
+    ClearDisplayInputState(id);
+        ClearDisplayInputState(id);
         klog("destroyed the primary display's Wayland surface");
         MaybeTeardownWaylandConnection();
       }
@@ -3121,7 +3121,7 @@ class RhizoComposerClient : public BnComposerClient {
         have = true;
       }
       awaitingSfRelease_.erase(id);
-      if (!returnPort && taken.port >= 1) orphanedPorts_[id] = taken.port;
+      if (!returnPort && taken.port >= 1) unreturnedPorts_[id] = taken.port;
     }
     if (!have) return;
     size_t ctFds = 0;
@@ -3151,15 +3151,15 @@ class RhizoComposerClient : public BnComposerClient {
       std::lock_guard<std::mutex> lg(mutex_);
       freePorts_.insert(taken.port);
     } else if (taken.port >= 1) {
-      LifecycleKlogf(id, "SF-ORPHANED port=%d", taken.port);
+      LifecycleKlogf(id, "SF-NOT-RELEASED port=%d", taken.port);
     }
     klogf("display %lld removed, port %d %s", static_cast<long long>(id), taken.port,
-          returnPort ? "free" : "orphaned");
+          returnPort ? "returned" : "not returned");
   }
 
   // call FinishRemoval or onHotplugEvent DISCONNECTED for pending display removals
   void ServiceSfReleases() {
-    std::vector<int64_t> finish, orphan;
+    std::vector<int64_t> finish, timed_out;
     std::vector<std::pair<int64_t, int>> resend;
     std::shared_ptr<IComposerCallback> cb;
     {
@@ -3172,7 +3172,7 @@ class RhizoComposerClient : public BnComposerClient {
         } else if (now < ar.deadlineNs) {
           continue;
         } else if (ar.attempts >= kSfReleaseMaxAttempts || !cb) {
-          orphan.push_back(id);
+          timed_out.push_back(id);
         } else {
           ar.attempts++;
           ar.deadlineNs = now + kSfReleaseDeadlineNs;
@@ -3188,7 +3188,7 @@ class RhizoComposerClient : public BnComposerClient {
             static_cast<long long>(id), attempt, st.isOk());
       LifecycleKlogf(id, "onHotplugEvent DISCONNECTED attempt=%d", attempt);
     }
-    for (int64_t id : orphan) FinishRemoval(id,  false);
+    for (int64_t id : timed_out) FinishRemoval(id,  false);
   }
 
   bool RemoveDisplay(int64_t id) { return RemoveDisplayImpl(id, false) == RemoveOutcome::kOk; }
@@ -3365,7 +3365,7 @@ class RhizoComposerClient : public BnComposerClient {
         WriteControlReply("display claim-failed id=" + std::to_string(id) + " no-wayland-surface");
         return;
       }
-      wayland_.KickVsync(id);
+      wayland_.RequestVsync(id);
       bool hadClock = false;
       {
         std::lock_guard<std::mutex> lg(mutex_);
@@ -3428,7 +3428,7 @@ class RhizoComposerClient : public BnComposerClient {
       return;
     }
     if (n >= 2 && !strcmp(verb, "display") && !strcmp(noun, "audit")) {
-      std::string live, awaiting, orphaned, presents, vsyncs;
+      std::string live, awaiting, unreturned, presents, vsyncs;
       {
         std::lock_guard<std::mutex> lg(mutex_);
         const int64_t now = NowNanos();
@@ -3445,13 +3445,13 @@ class RhizoComposerClient : public BnComposerClient {
           awaiting += std::to_string(kv.first) + ":" + std::to_string(kv.second.port) + ":" +
                       std::to_string((now - kv.second.sentNs) / 1000000);
         }
-        for (const auto& kv : orphanedPorts_) {
-          if (!orphaned.empty()) orphaned += ",";
-          orphaned += std::to_string(kv.first) + ":" + std::to_string(kv.second);
+        for (const auto& kv : unreturnedPorts_) {
+          if (!unreturned.empty()) unreturned += ",";
+          unreturned += std::to_string(kv.first) + ":" + std::to_string(kv.second);
         }
       }
-      WriteControlReply("display audit live=" + live + " awaiting_sf=" + awaiting + " orphaned=" +
-                        orphaned + " held_fds_live=" +
+      WriteControlReply("display audit live=" + live + " awaiting_sf=" + awaiting + " unreturned=" +
+                        unreturned + " held_fds_live=" +
                         std::to_string(g_heldFdsLive.load(std::memory_order_relaxed)) +
                         " presents=" + presents + " vsyncs=" + vsyncs);
       return;
@@ -3565,7 +3565,7 @@ class RhizoComposerClient : public BnComposerClient {
         auto& ask = ds->cursor.typeAsk;
         if (!ask.outstanding || ask.digest != digest) {
           WriteControlReply("display cursor-type id=" + std::to_string(id) + " digest=" +
-                            std::to_string(digest) + " type=" + std::to_string(type) + " kept=0 stale=1");
+                            std::to_string(digest) + " type=" + std::to_string(type) + " kept=0 outdated=1");
           return;
         }
         kept = rhizo::PointerTypeAnswerFits(ask, digest, ds->cursor.digest, ds->cursor.imageChanges);
@@ -4266,7 +4266,7 @@ class RhizoComposerClient : public BnComposerClient {
     if (primaryWasBacked) {
       wayland_.DestroyDisplay(kPrimaryDisplayId);
       uinput_.Destroy(kPrimaryDisplayId);
-      ForgetDisplayInputState(kPrimaryDisplayId);
+      ClearDisplayInputState(kPrimaryDisplayId);
       klog("destroyed the primary display's Wayland surface after the last app display closed");
     }
     MaybeTeardownWaylandConnection();
@@ -4503,7 +4503,7 @@ class RhizoComposerClient : public BnComposerClient {
     bool released = false;
   };
   std::map<int64_t, AwaitingRelease> awaitingSfRelease_;
-  std::map<int64_t, int32_t> orphanedPorts_;
+  std::map<int64_t, int32_t> unreturnedPorts_;
   int64_t lastAnyHotplugNs_ = 0;
   std::shared_ptr<IComposerCallback> callback_;
   std::atomic<bool> vsyncThreadStarted_{false};

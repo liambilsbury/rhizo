@@ -356,15 +356,15 @@ def label_by_file_contexts(host_root, under, fc_paths, relabel=lambda cur: True,
     for dp, dns, fns in os.walk(host_root):
         dns[:] = [d for d in dns if not prune(os.path.join(dp, d))]
         todo += [p for p in (os.path.join(dp, n) for n in dns + fns) if not prune(p)]
-    counts = {"labeled": 0, "kept": 0, "unmatched": 0, "refused": 0, "failed": 0, "gone": 0,
+    counts = {"labeled": 0, "kept": 0, "unmatched": 0, "refused": 0, "failed": 0, "missing": 0,
               "unusable": len(unusable)}
-    errors, refused, gone = [], [], []
+    errors, refused, missing = [], [], []
     for host in todo:
         apath = under + host[len(host_root):]
         try:
             mode = os.lstat(host).st_mode
         except FileNotFoundError:
-            gone.append(apath)
+            missing.append(apath)
             continue
         except OSError as e:
             counts["failed"] += 1
@@ -378,7 +378,7 @@ def label_by_file_contexts(host_root, under, fc_paths, relabel=lambda cur: True,
         try:
             cur = os.getxattr(host, "security.selinux", follow_symlinks=not lnk).decode(errors="replace").rstrip("\0")
         except FileNotFoundError:
-            gone.append(apath)
+            missing.append(apath)
             continue
         except OSError as e:
             if e.errno not in (errno.ENODATA, errno.EOPNOTSUPP):
@@ -393,13 +393,13 @@ def label_by_file_contexts(host_root, under, fc_paths, relabel=lambda cur: True,
             if selinux_labels.label_write(host, (want + "\0").encode(), follow_symlinks=not lnk, skipped=refused):
                 counts["labeled"] += 1
         except FileNotFoundError:
-            gone.append(apath)
+            missing.append(apath)
         except OSError as e:
             counts["failed"] += 1
             errors.append(f"setxattr {apath} failed ({e.strerror})")
-    counts["refused"], counts["gone"] = len(refused), len(gone)
+    counts["refused"], counts["missing"] = len(refused), len(missing)
     counts["errors"] = (errors + [f"skipped {under}{p[len(host_root):]}" for p in refused] +
-                        [f"{p} is missing" for p in gone] + [f"re.compile({p}) failed" for p in unusable])[:6]
+                        [f"{p} is missing" for p in missing] + [f"re.compile({p}) failed" for p in unusable])[:6]
     return counts
 
 
@@ -466,7 +466,7 @@ def label_net_core(path="/proc/sys/net/core"):
 
 
 def _real_passes():
-    """return the relabel passes the host primer runs"""
+    """return the relabel passes the host enforce script runs"""
     return {
         "flat": lambda newroot, staged: selinux_labels.relabel_flat_trees_now(),
         "root-objects": lambda newroot, staged: selinux_labels.relabel_root_objects_now(newroot, staged=staged),
@@ -599,7 +599,7 @@ def _run_passes(newroot, staged, sleep, passes):
         kmsg((f"RHIZO_MARKER selinuxns={name}" + ("" if result is None else f" result={result!r}"))[:900])
 
 
-def _flip(mntns_fd, enforce_fd, writer, t0):
+def _set_enforce(mntns_fd, enforce_fd, writer, t0):
     """setns into mntns_fd and write 1 to enforce_fd"""
     if libc.setns(mntns_fd, CLONE_NEWNS) != 0:
         errno_ = ctypes.get_errno()
@@ -625,15 +625,15 @@ def current_context():
     return current_context_bytes().decode(errors="replace")
 
 
-def _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, attr_reader=current_context, sleep=time.sleep,
+def _relabel_after_load(newroot, staged, mntns_fd, write_host_enforce, attr_reader=current_context, sleep=time.sleep,
                         passes=None, enforce_writer=None, on_load=None):
     """run the post-load relabels and enforce"""
     t0 = time.time()
-    if write_primer_script is not None:
+    if write_host_enforce is not None:
         try:
-            write_primer_script()
+            write_host_enforce()
         except Exception as e:
-            kmsg(f"RHIZO_MARKER selinuxns=pass-failed name=write-primer-script err={e!r}")
+            kmsg(f"RHIZO_MARKER selinuxns=pass-failed name=write-host-enforce err={e!r}")
     ctx = ""
     while time.time() - t0 < 180:
         ctx = attr_reader()
@@ -668,7 +668,7 @@ def _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, attr_rea
         kmsg("RHIZO_MARKER selinuxns=enforce-failed reason=no-private-selinuxfs")
         return DONE_FAILED
     try:
-        reason = _flip(mntns_fd, enforce_fd, _write_enforce if enforce_writer is None else enforce_writer, t0)
+        reason = _set_enforce(mntns_fd, enforce_fd, _write_enforce if enforce_writer is None else enforce_writer, t0)
         if reason:
             return failed(reason)
     finally:
@@ -760,7 +760,7 @@ def run_handoff_relabeller(newroot, staged, mntns_fd, done_fd, host_selinuxfs_de
 RELABELLER_READY_COMM = b"rhizo-relabel"
 RELABELLER_READY_WAIT_S = 10
 RELABELLER_READY = "ready"
-RELABELLER_GONE = "gone"
+RELABELLER_EXITED = "exited"
 RELABELLER_TIMEOUT = "timeout"
 
 
@@ -776,20 +776,20 @@ def wait_relabeller_ready(pid, proc="/proc", timeout=RELABELLER_READY_WAIT_S):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            reaped, status = os.waitpid(pid, os.WNOHANG)
+            exited_pid, status = os.waitpid(pid, os.WNOHANG)
         except ChildProcessError as e:
-            kmsg(f"RHIZO_MARKER selinuxns=relabeller-gone-before-ready pid={pid} err={e!r}")
-            return RELABELLER_GONE
-        if reaped:
-            kmsg(f"RHIZO_MARKER selinuxns=relabeller-gone-before-ready pid={pid} status={status}")
-            return RELABELLER_GONE
+            kmsg(f"RHIZO_MARKER selinuxns=relabeller-exited-before-ready pid={pid} err={e!r}")
+            return RELABELLER_EXITED
+        if exited_pid:
+            kmsg(f"RHIZO_MARKER selinuxns=relabeller-exited-before-ready pid={pid} status={status}")
+            return RELABELLER_EXITED
         try:
             with open(f"{proc}/{pid}/comm") as f:
                 if f.read().strip() == want:
                     return RELABELLER_READY
         except OSError as e:
-            kmsg(f"RHIZO_MARKER selinuxns=relabeller-gone-before-ready pid={pid} err={e!r}")
-            return RELABELLER_GONE
+            kmsg(f"RHIZO_MARKER selinuxns=relabeller-exited-before-ready pid={pid} err={e!r}")
+            return RELABELLER_EXITED
         time.sleep(0.002)
     kmsg(f"RHIZO_MARKER selinuxns=relabeller-ready-timeout pid={pid} after={timeout}s")
     return RELABELLER_TIMEOUT
@@ -816,8 +816,8 @@ def label_host_devices(nodes=HOST_DEVICE_CONTEXTS):
     return failures
 
 
-def run_relabeller(newroot, staged, mntns_fd, write_primer_script, done_fd):
-    """run the relabels and the flip"""
+def run_relabeller(newroot, staged, mntns_fd, write_host_enforce, done_fd):
+    """run the relabels and set enforce"""
     del _DONE_SENT[:]
     core._kmsg_fd()
     labels = connect_label_service()
@@ -844,7 +844,7 @@ def run_relabeller(newroot, staged, mntns_fd, write_primer_script, done_fd):
 
     result = DONE_FAILED
     try:
-        result = _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, on_load=on_load)
+        result = _relabel_after_load(newroot, staged, mntns_fd, write_host_enforce, on_load=on_load)
     except BaseException as e:
         result = failed(f"raised:{e!r}")
     _write_done(done_fd, result)
@@ -1168,10 +1168,10 @@ def start_label_service(sock, mntns_fd, last_cap, release):
     return pid
 
 
-def start_relabeller(newroot, staged, write_primer_script, done_fd=-1):
+def start_relabeller(newroot, staged, write_host_enforce, done_fd=-1):
     """fork the in-namespace relabeller"""
-    if write_primer_script is None:
-        kmsg("RHIZO_MARKER selinuxns=refused reason=no-primer-writer")
+    if write_host_enforce is None:
+        kmsg("RHIZO_MARKER selinuxns=refused reason=no-host-enforce-writer")
         os._exit(1)
     mntns_fd = os.open("/proc/self/ns/mnt", os.O_RDONLY | os.O_CLOEXEC)
     r, w = os.pipe()
@@ -1191,7 +1191,7 @@ def start_relabeller(newroot, staged, write_primer_script, done_fd=-1):
             else:
                 os.write(w, b"1")
                 os.close(w)
-                os._exit(run_relabeller(newroot, staged, mntns_fd, write_primer_script, done_fd))
+                os._exit(run_relabeller(newroot, staged, mntns_fd, write_host_enforce, done_fd))
         except BaseException as e:
             reason = f"raised:{e!r}"
         if not _DONE_SENT:
@@ -1209,7 +1209,7 @@ VIEW_KEEPER_COMM = b"rhizo-mntview"
 
 
 def start_view_keeper():
-    """fork a process with a copy of the pre-pivot mounts"""
+    """fork a process with a copy of the mounts before pivot_root"""
     r, w = os.pipe()
     pid = os.fork()
     if pid == 0:
@@ -1268,32 +1268,32 @@ def holder_environ(holder):
     return dict(kv.split(b"=", 1) for kv in raw.split(b"\0") if b"=" in kv)
 
 
-DECOY_SCRATCH = "/dev/.rhizo_decoy"
+PLACEHOLDER_SCRATCH = "/dev/.rhizo_placeholder"
 
 
-def bind_decoy_enforce(node, scratch):
-    """bind a writable decoy file over node"""
+def bind_placeholder_enforce(node, scratch):
+    """bind a writable placeholder file over node"""
     os.makedirs(scratch, exist_ok=True)
     if not mount("tmpfs", scratch, "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=0700,size=16k"):
         return False
     try:
-        decoy = f"{scratch}/enforce"
-        with open(decoy, "w") as f:
+        placeholder = f"{scratch}/enforce"
+        with open(placeholder, "w") as f:
             f.write("0")
-        os.chmod(decoy, 0o644)
+        os.chmod(placeholder, 0o644)
         try:
-            os.setxattr(decoy, "security.selinux", b"u:object_r:rhizo_enforce_shadow:s0\0")
+            os.setxattr(placeholder, "security.selinux", b"u:object_r:rhizo_enforce_shadow:s0\0")
         except OSError as e:
-            kmsg(f"setxattr {decoy} failed ({e})")
-        return mount(decoy, node, None, MS_BIND)
+            kmsg(f"setxattr {placeholder} failed ({e})")
+        return mount(placeholder, node, None, MS_BIND)
     finally:
         if libc.umount2(scratch.encode(), 2) != 0:
-            kmsg(f"RHIZO_MARKER selinuxns=decoy-scratch-umount-failed errno={ctypes.get_errno()}")
+            kmsg(f"RHIZO_MARKER selinuxns=placeholder-umount-failed errno={ctypes.get_errno()}")
         else:
             try:
                 os.rmdir(scratch)
             except OSError as e:
-                kmsg(f"RHIZO_MARKER selinuxns=decoy-scratch-rmdir-failed err={e!r}")
+                kmsg(f"RHIZO_MARKER selinuxns=placeholder-rmdir-failed err={e!r}")
 
 
 def start_handoff_relabeller(view_fd, done_w, env, launcher_path, python, host_selinuxfs_dev):
@@ -1342,8 +1342,8 @@ def begin_handoff_namespace(view_fd, done_w, env, launcher_path, python, host_se
         unshare_namespace(state_file=None)
     kmsg("RHIZO_MARKER selinuxns=unshared path=handoff")
     mount_selinuxfs("/sys/fs/selinux")
-    if not bind_decoy_enforce("/sys/fs/selinux/enforce", DECOY_SCRATCH):
-        kmsg("RHIZO_MARKER selinuxns=refused reason=decoy-bind-failed")
+    if not bind_placeholder_enforce("/sys/fs/selinux/enforce", PLACEHOLDER_SCRATCH):
+        kmsg("RHIZO_MARKER selinuxns=refused reason=placeholder-bind-failed")
         os._exit(1)
     relabeller = start_handoff_relabeller(view_fd, done_w, env, launcher_path, python, host_selinuxfs_dev)
     if relabeller is None:
@@ -1519,12 +1519,12 @@ def clear_stop_request(dir_fd):
 def init_exit_refusal(status, stop_requested):
     """return the refusal reason of init's wait status, or None"""
     if os.WIFSIGNALED(status) and not stop_requested:
-        kmsg(f"RHIZO_MARKER selinuxns=refused reason=init-killed-before-flip signal={os.WTERMSIG(status)}")
-        return f"init-killed-before-flip-signal-{os.WTERMSIG(status)}"
+        kmsg(f"RHIZO_MARKER selinuxns=refused reason=init-killed-before-enforce signal={os.WTERMSIG(status)}")
+        return f"init-killed-before-enforce-signal-{os.WTERMSIG(status)}"
     if not os.WIFEXITED(status) or (os.WEXITSTATUS(status) == 0 and stop_requested):
         return None
-    kmsg(f"RHIZO_MARKER selinuxns=refused reason=init-exited-before-flip status={os.WEXITSTATUS(status)}")
-    return f"init-exited-before-flip-status-{os.WEXITSTATUS(status)}"
+    kmsg(f"RHIZO_MARKER selinuxns=refused reason=init-exited-before-enforce status={os.WEXITSTATUS(status)}")
+    return f"init-exited-before-enforce-status-{os.WEXITSTATUS(status)}"
 
 
 def read_verdict(dir_fd):
@@ -1618,12 +1618,12 @@ def watch_handed_off_init(init_pid, done_r, deadline, on_verdict, now=time.time,
     return verdict, status
 
 
-def wait_first_flip(fd, g, waitpid=os.waitpid, reasons=None):
-    """return flipped, ended or refused from the fd byte and the wait status of g"""
+def wait_first_enforce(fd, g, waitpid=os.waitpid, reasons=None):
+    """return enforced, ended or refused from the fd byte and the wait status of g"""
     got = os.read(fd, 1)
     os.close(fd)
     if got == b"1":
-        return "flipped"
+        return "enforced"
     _, status = waitpid(g, 0)
     if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0:
         return "ended"

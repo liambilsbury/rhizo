@@ -1256,11 +1256,11 @@ bl_limine_words() {
   set=$(bl_limine_settings) || return
   awk -F '\t' '
     NF {
-      if ($1 == "=") for (i = 1; i <= n; i++) if (k[i] == $2) dead[i] = 1
+      if ($1 == "=") for (i = 1; i <= n; i++) if (k[i] == $2) dropped[i] = 1
       m = split($5, w, /[[:space:]]+/)
       for (j = 1; j <= m; j++) if (w[j] != "") { n++; k[n] = $2; out[n] = $3 "\t" $4 "\t" w[j] }
     }
-    END { for (i = 1; i <= n; i++) if (!dead[i]) print out[i] }' <<<"$set"
+    END { for (i = 1; i <= n; i++) if (!dropped[i]) print out[i] }' <<<"$set"
 }
 
 # set the BL_HOST_* variables for a kind

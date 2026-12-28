@@ -237,9 +237,9 @@ void Dpb::FillFrameNumGap(uint32_t frame_num) {
     RemoveUnneeded();
     for (int g = 0; Full() && g < 2 * kStoreSlots; g++) {
       if (Bump()) continue;
-      int victim = PickEvictee(stores_, -1);
-      if (victim < 0) break;
-      stores_[victim].mark[0] = stores_[victim].mark[1] = Mark::kUnused;
+      int evictee = PickEvictee(stores_, -1);
+      if (evictee < 0) break;
+      stores_[evictee].mark[0] = stores_[evictee].mark[1] = Mark::kUnused;
       RemoveUnneeded();
     }
     int64_t offset = prev_frame_num_ > unused ? prev_frame_num_offset_ + max_frame_num_ : prev_frame_num_offset_;
@@ -432,9 +432,9 @@ void Dpb::ApplyMmcos(const SliceHeader& sh, CurrentPicture* cur, uint32_t* cur_l
 void Dpb::EnforceRefLimit(const CurrentPicture& cur) {
   int count = RefCount() + ((cur.reference && !cur.second_field) ? 1 : 0);
   while (count > static_cast<int>(max_num_ref_frames_)) {
-    int victim = PickEvictee(stores_, cur.second_field ? cur.store : -1);
-    if (victim < 0) return;
-    stores_[victim].mark[0] = stores_[victim].mark[1] = Mark::kUnused;
+    int evictee = PickEvictee(stores_, cur.second_field ? cur.store : -1);
+    if (evictee < 0) return;
+    stores_[evictee].mark[0] = stores_[evictee].mark[1] = Mark::kUnused;
     count--;
   }
 }
@@ -552,9 +552,9 @@ uint64_t Dpb::FinishPicture(const SliceHeader& sh, CurrentPicture* cur, VASurfac
         }
       }
       if (Bump()) continue;
-      int victim = PickEvictee(stores_, -1);
-      if (victim < 0) break;
-      stores_[victim].mark[0] = stores_[victim].mark[1] = Mark::kUnused;
+      int evictee = PickEvictee(stores_, -1);
+      if (evictee < 0) break;
+      stores_[evictee].mark[0] = stores_[evictee].mark[1] = Mark::kUnused;
       RemoveUnneeded();
     }
     if (direct || FindFree() < 0) {

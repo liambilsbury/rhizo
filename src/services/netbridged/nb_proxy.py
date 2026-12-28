@@ -23,7 +23,7 @@ STATE_HEAD = "head"
 STATE_RESOLVING = "resolving"
 STATE_CONNECTING = "connecting"
 STATE_RELAY = "relay"
-STATE_DEAD = "dead"
+STATE_CLOSED = "closed"
 
 DEFAULT_DENIED_NETWORKS = (
     "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
@@ -534,7 +534,7 @@ class ProxyService(Service):
         """write buf_c2u to the upstream and buf_u2c to the client"""
         if conn.upstream is not None and conn.buf_c2u:
             conn.buf_c2u = self._send_some(conn, conn.upstream, conn.buf_c2u)
-        if conn.buf_u2c and conn.state != STATE_DEAD:
+        if conn.buf_u2c and conn.state != STATE_CLOSED:
             conn.buf_u2c = self._send_some(conn, conn.client, conn.buf_u2c)
 
     def _send_some(self, conn, sock, data):
@@ -568,8 +568,8 @@ class ProxyService(Service):
         self._teardown(conn)
 
     def _teardown(self, conn):
-        """set conn.state to STATE_DEAD and close the conn sockets"""
-        conn.state = STATE_DEAD
+        """set conn.state to STATE_CLOSED and close the conn sockets"""
+        conn.state = STATE_CLOSED
         if conn.resolution is not None:
             self.by_sock.pop(conn.resolution.notify_r, None)
             conn.resolution.close()

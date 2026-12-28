@@ -354,7 +354,7 @@ swapfile_is_ours() {
 }
 
 # record the fstab swap line and swapfile
-adopt_legacy_swap() {
+record_legacy_swap() {
   local from entries id
   [[ "$FLAVOR" == ubuntu ]] || return 0
   from=$(cat "$UPGRADE_FROM" 2>/dev/null)
@@ -385,7 +385,7 @@ append_swap_fstab_line() {
 
 # create and enable the swapfile
 provision_swap() {
-  adopt_legacy_swap || log "failed to write $INSTALL_RECORD"
+  record_legacy_swap || log "failed to write $INSTALL_RECORD"
   if [[ "$(wc -l < "$PROC_SWAPS")" -ge 2 ]]; then
     log "swap active ($(grep -v '^Filename' "$PROC_SWAPS" | tr -s ' '))"
     return 0

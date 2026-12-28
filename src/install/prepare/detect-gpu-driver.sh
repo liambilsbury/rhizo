@@ -79,30 +79,30 @@ choose_node() {
   [[ -z "$want" && -n "$ENV_FILE" ]] && want=$(env_file_value "$ENV_FILE" RHIZO_RENDER_NODE)
   if [[ -n "$want" ]]; then
     node=$(override_node "$dir" "$want") \
-      || { log "detect-gpu-driver: RHIZO_RENDER_NODE=$want matches no render node under $dir"; return 1; }
-    log "detect-gpu-driver: chose ${node##*/} for RHIZO_RENDER_NODE=$want"
+      || { log "RHIZO_RENDER_NODE=$want matches no render node under $dir"; return 1; }
+    log "chose ${node##*/} for RHIZO_RENDER_NODE=$want"
     echo "$node"
     return 0
   fi
   local nodes=("$dir"/renderD*)
-  [[ -e "${nodes[0]:-}" ]] || { log "detect-gpu-driver: no render node under $dir"; return 1; }
+  [[ -e "${nodes[0]:-}" ]] || { log "no render node under $dir"; return 1; }
   for node in "${nodes[@]}"; do
     drv=$(driver_for_node "$node") || continue
     [[ -n "$drv" ]] || continue
     vram=$(vram_of "$node")
-    log "detect-gpu-driver: candidate ${node##*/} driver $drv vram ${vram:-unknown}"
+    log "candidate ${node##*/} driver $drv vram ${vram:-unknown}"
     [[ -n "$first" ]] || first=$node
     supported_driver "$drv" || continue
     [[ -n "$supported" ]] || supported=$node
     if [[ -n "$vram" ]] && (( vram > best_vram )); then best=$node best_vram=$vram; fi
   done
-  [[ -n "$first" ]] || { log "detect-gpu-driver: no render node under $dir has a readable driver"; return 1; }
+  [[ -n "$first" ]] || { log "no render node under $dir has a readable driver"; return 1; }
   if [[ -n "$best" ]]; then
-    log "detect-gpu-driver: chose ${best##*/} with the most vram of the supported drivers"; echo "$best"
+    log "chose ${best##*/} with the most vram of the supported drivers"; echo "$best"
   elif [[ -n "$supported" ]]; then
-    log "detect-gpu-driver: chose ${supported##*/}, the first node with a supported driver"; echo "$supported"
+    log "chose ${supported##*/}, the first node with a supported driver"; echo "$supported"
   else
-    log "detect-gpu-driver: chose ${first##*/}, the first node, with no supported driver"; echo "$first"
+    log "chose ${first##*/}, the first node, with no supported driver"; echo "$first"
   fi
 }
 
@@ -110,9 +110,9 @@ choose_node() {
 detect() {
   local dir="${1:-$SYS_CLASS_DRM}" node drv variant card="-" c dev="${RHIZO_DEV_DRI:-/dev/dri}"
   node=$(choose_node "$dir") || return 1
-  drv=$(driver_for_node "$node") || { log "detect-gpu-driver: $node has no readable driver"; return 1; }
+  drv=$(driver_for_node "$node") || { log "$node has no readable driver"; return 1; }
   variant=$(variant_for_driver "$drv")
-  log "detect-gpu-driver: $node -> DRIVER=$drv -> $variant"
+  log "$node -> DRIVER=$drv -> $variant"
   if [[ "${2:-}" == --node ]]; then
     for c in "$node"/device/drm/card[0-9]*; do
       [[ "${c##*/}" =~ ^card[0-9]+$ ]] && { card="$dev/${c##*/}"; break; }
@@ -258,7 +258,7 @@ while [[ $# -gt 0 ]]; do
     --sys-class-drm) SYS_CLASS_DRM="$2"; shift 2 ;;
     --node) PRINT=--node; shift ;;
     --env-file) ENV_FILE="$2"; shift 2 ;;
-    *) log "detect-gpu-driver: unknown argument $1"; exit 2 ;;
+    *) log "unknown argument $1"; exit 2 ;;
   esac
 done
 detect "$SYS_CLASS_DRM" $PRINT

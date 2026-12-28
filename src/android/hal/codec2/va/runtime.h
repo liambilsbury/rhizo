@@ -104,7 +104,7 @@ std::vector<ComponentCaps> QueryComponents(VaDevice& device, Status* status = nu
 
 // read the limits cached for a component on an open display
 bool ComponentLimits(VADisplay display, Codec codec, Kind kind, ComponentCaps* out);
-void ForgetComponents(VADisplay display);
+void ClearComponents(VADisplay display);
 bool CodecForProfile(VAProfile profile, Codec* codec);
 
 const char* ProfileName(VAProfile profile);
