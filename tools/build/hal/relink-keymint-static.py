@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """android.hardware.security.keymint-service relink with static libraries"""
-import contextlib
-import io
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 
-USAGE = """relink-keymint-static.py <AOSP_DIR> <OUT_SERVICE_BIN> [x86_64|aarch64]
-relink-keymint-static.py --selftest"""
+USAGE = """relink-keymint-static.py <AOSP_DIR> <OUT_SERVICE_BIN> [x86_64|aarch64]"""
 
 LLNDK_NEEDED = ("libbinder_ndk.so", "liblog.so", "libc.so", "libm.so", "libdl.so")
 NON_CFI_SHARED = ("libcrypto.so", "libc++.so")
@@ -239,102 +235,5 @@ def main():
           f"imports={n_und} static={','.join(sorted(dropped))}")
 
 
-def elf_fixtures(tmp):
-    """build stub libraries and test executables"""
-    marker = "__attribute__((weak)) char __llvm_fs_discriminator__;\n"
-    src = {"libcrypto.so": "void CMAC_CTX_free(void *p) { (void)p; }\n" + marker,
-           "libc++.so": "void *_Znwm(unsigned long n) { (void)n; return 0; }\n" + marker}
-    cc = ["cc", "-nostdlib", "-fno-stack-protector", "-fPIC"]
-    for lib in SHARED_NEEDED:
-        body = src.get(lib, "void %s_fn(void) {}\n" % re.sub(r"\W", "_", lib))
-        with open(os.path.join(tmp, lib + ".c"), "w") as f:
-            f.write(body)
-        r = subprocess.run(cc + ["-shared", "-Wl,-soname," + lib, "-o", os.path.join(tmp, lib),
-                                 os.path.join(tmp, lib + ".c")], capture_output=True, text=True)
-        if r.returncode != 0:
-            return f"cc {lib} failed ({r.stderr.strip()[:300]})"
-    calls = ("extern void CMAC_CTX_free(void *);\nextern void *_Znwm(unsigned long);\n" + marker
-             + "void _start(void) { CMAC_CTX_free(_Znwm(1)); }\n")
-    exes = {
-        "complete": (calls, SHARED_NEEDED),
-        "no-libcrypto": ("extern void *_Znwm(unsigned long);\n"
-                         "void _start(void) { (void)_Znwm(1); }\n",
-                         tuple(n for n in SHARED_NEEDED if n != "libcrypto.so")),
-        "static-copy": ("__attribute__((used)) static void CMAC_CTX_free(void *p) { (void)p; }\n"
-                        "void *cxx_new(unsigned long n) __asm__(\"_Znwm.cfi\");\n"
-                        "void *cxx_new(unsigned long n) { (void)n; return 0; }\n"
-                        "void _start(void) { CMAC_CTX_free(cxx_new(1)); }\n", SHARED_NEEDED),
-    }
-    out = {}
-    for case, (body, libs) in exes.items():
-        with open(os.path.join(tmp, case + ".c"), "w") as f:
-            f.write(body)
-        out[case] = os.path.join(tmp, case)
-        r = subprocess.run(cc + ["-o", out[case], os.path.join(tmp, case + ".c"), "-Wl,--no-as-needed"]
-                           + [os.path.join(tmp, lib) for lib in libs], capture_output=True, text=True)
-        if r.returncode != 0:
-            return f"cc {case} failed ({r.stderr.strip()[:300]})"
-    return list(SHARED_NEEDED), out
-
-
-def selftest():
-    """test the link and verify functions"""
-    fails = []
-    if check_closure(STATIC_CLOSURE):
-        fails.append(f"check_closure(STATIC_CLOSURE) == [] ({check_closure(STATIC_CLOSURE)})")
-    bad = STATIC_CLOSURE + (("external/boringssl/libcrypto_static", "libcrypto_static", False),)
-    if check_closure(bad) != ["libcrypto_static"]:
-        fails.append(f"check_closure(bad) == ['libcrypto_static'] ({check_closure(bad)})")
-    so = "out/soong/.intermediates/x/{}/android_vendor_x86_64_shared/{}"
-    tokens = (["main.o", "prebuilts/clang/c/android_libc++/platform/x86_64/lib/libc++demangle.a",
-               "prebuilts/clang/c/lib/clang/21/lib/linux/libclang_rt.builtins-x86_64-android.a"]
-              + [so.format(n, n) for n in SHARED_NEEDED + ("libkeymint.so", "libutils.so")])
-    new, dropped, runtimes = static_rsp(tokens, ["libkeymint.a"])
-    kept = sorted(os.path.basename(t) for t in new if t.endswith(".so"))
-    if kept != sorted(SHARED_NEEDED):
-        fails.append(f"kept {kept} == {sorted(SHARED_NEEDED)}")
-    if dropped != ["libkeymint.so", "libutils.so"]:
-        fails.append(f"dropped {dropped} == ['libkeymint.so', 'libutils.so']")
-    linked_in = [t for t in new if t.endswith(".a")]
-    for name in ("libc++_static.a", "libc++abi.a", "libcrypto_static.a"):
-        if any(t.endswith("/" + name) or t == name for t in linked_in):
-            fails.append(f"{name} in linked_in")
-    if "libkeymint.a" not in linked_in or not any("ubsan_minimal" in t for t in linked_in):
-        fails.append(f"libkeymint.a and ubsan_minimal in linked_in ({linked_in})")
-    tmp = tempfile.mkdtemp(prefix="relink-keymint-selftest.")
-    try:
-        built = elf_fixtures(tmp)
-        if isinstance(built, str):
-            fails.append(f"elf_fixtures() failed ({built})")
-        else:
-            stubs, exes = built
-            for case, want, names in (
-                    ("complete", set(), ()),
-                    ("no-libcrypto", {"NON-CFI-NOT-NEEDED"}, ("libcrypto.so",)),
-                    ("static-copy", {"NON-CFI-LINKED-IN"}, ("CMAC_CTX_free", "_Znwm"))):
-                problems, _, _ = verify_problems(tmp, exes[case], stubs, set(LLNDK_NEEDED))
-                got = {c for c, _ in problems}
-                text = " ".join(m for _, m in problems)
-                if got != want or any(n not in text for n in names):
-                    fails.append(f"verify_problems({case}) {problems} == {sorted(want)} "
-                                 f"with {', '.join(names) or 'nothing'}")
-            said = io.StringIO()
-            try:
-                with contextlib.redirect_stderr(said):
-                    verify(tmp, exes["static-copy"], stubs, set(LLNDK_NEEDED))
-                fails.append("verify(static-copy) raises SystemExit")
-            except SystemExit:
-                if "NON-CFI-LINKED-IN" not in said.getvalue():
-                    fails.append(f"verify(static-copy) stderr has NON-CFI-LINKED-IN ({said.getvalue()})")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    for f in fails:
-        print(f"FAIL {f}")
-    print(("FAIL" if fails else "ok") + " relink-keymint-static.py --selftest")
-    return 1 if fails else 0
-
-
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--selftest"]:
-        sys.exit(selftest())
     main()

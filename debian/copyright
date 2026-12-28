@@ -286,7 +286,6 @@ Copyright: 2026 Liam Bilsbury
 License: BSL-1.1 and Apache-2.0 and Apache-2.0-LLVM and BSD-2-clause-bionic
 
 Files: usr/lib/rhizo/rhizo-probed
- usr/lib/rhizo/rhizo-wayland-probe
 Copyright: 2026 Liam Bilsbury
  2012-2015 The Android Open Source Project
  2003-2019 University of Illinois at Urbana-Champaign

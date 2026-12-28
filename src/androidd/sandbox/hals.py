@@ -41,17 +41,6 @@ def _stage_gralloc_and_libs(gfx_src):
             core.stage_bulk(_src, _dst, 0o644)
         else:
             kmsg(f"no {_lib} at {_src}")
-    m2test_src = f"{gfx_src}/m2_gate_test"
-    if os.path.exists(m2test_src):
-        _shg2.copy(m2test_src, f"{RUN_ROOT}/system_ext_upper/bin/hw/m2_gate_test")
-        os.chmod(f"{RUN_ROOT}/system_ext_upper/bin/hw/m2_gate_test", 0o755)
-        open(f"{RUN_ROOT}/vendor/etc/selinux/vendor_file_contexts", "a").write(
-            "/system_ext/bin/hw/m2_gate_test u:object_r:rhizo_m2test_exec:s0\n"
-        )
-    probe_src = beside("rhizo-wayland-probe")
-    if os.path.exists(probe_src):
-        _shg2.copy(probe_src, f"{RUN_ROOT}/system_ext_upper/bin/hw/rhizo-wayland-probe")
-        os.chmod(f"{RUN_ROOT}/system_ext_upper/bin/hw/rhizo-wayland-probe", 0o755)
     GPU_DRIVER_DIR = core.gpu_driver_dir()
     dri_gbm_src = beside(GPU_DRIVER_DIR, "lib", "dri_gbm.so")
     gpu_driver_lib = os.path.dirname(dri_gbm_src)

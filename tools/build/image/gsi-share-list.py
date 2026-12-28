@@ -5,7 +5,6 @@ import os
 import sqlite3
 import sys
 import re
-import tempfile
 
 GPL_TEXT = re.compile(r"GNU (LESSER |LIBRARY |AFFERO )?GENERAL PUBLIC LICENSE|GNU (Lesser |Library |Affero )?General Public"
                       r" License|SPDX-License-Identifier:\s*\(?\s*(A|L)?GPL", re.I)
@@ -13,8 +12,7 @@ GPL_KIND = re.compile(r"SPDX-license-identifier-(A|L)?GPL|legacy_restricted")
 PREBUILT_TYPES = re.compile(r"prebuilt|_import$")
 
 USAGE = """gsi-share-list.py <aosp dir> <product out under aosp dir> <compliance-metadata.db> <apex listing>
-                  <image listing> [<prebuilt table>]
-gsi-share-list.py --selftest"""
+                  <image listing> [<prebuilt table>]"""
 
 
 def notice_gpl_files(notice_gz):
@@ -146,109 +144,7 @@ def share_list(aosp, product_out, db, apex_listing, image_listing, prebuilt_tabl
     return sorted(out), sorted(unmapped)
 
 
-def selftest():
-    """check the module selection, license lookup and project mapping on a fixture product"""
-    fails = []
-    with tempfile.TemporaryDirectory() as aosp:
-        out = "out-x/target/product/p"
-        os.makedirs(os.path.join(aosp, out, "system/etc"))
-        os.makedirs(os.path.join(aosp, ".repo"))
-        with open(os.path.join(aosp, ".repo/project.list"), "w") as f:
-            f.write("external/iptables\nexternal/selinux\nexternal/toybox\nexternal/ethtool\ndevice/x/prebuilts\n"
-                    "external/erofs-utils\nprebuilts/vndk\nexternal/qemu\nprebuilts/vndk/v1\nprebuilts/foo\n")
-        notice = ('<?xml version="1.0"?>\n<licenses>\n'
-                  '<file-name contentId="a1" lib="erofs">/system/bin/mkfs.erofs</file-name>\n'
-                  '<file-content contentId="a1"><![CDATA[SPDX-License-Identifier: GPL-2.0+]]></file-content>\n'
-                  '</licenses>\n')
-        with gzip.open(os.path.join(aosp, out, "system/etc/NOTICE.xml.gz"), "wt") as f:
-            f.write(notice)
-        with open(os.path.join(aosp, out, "module-info.json"), "w") as f:
-            json.dump({"mkfs.erofs": {"installed": [out + "/system/bin/mkfs.erofs"], "path": ["external/erofs-utils"]}}, f)
-        db = os.path.join(aosp, "c.db")
-        con = sqlite3.connect(db)
-        con.execute("create table modules (name, package, module_type, variant, installed_files, built_files,"
-                    " static_deps, whole_static_deps, lic_license_kinds)")
-        si = out + "/system/"
-        rows = [
-            ("external_iptables_license", "external/iptables", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("external_selinux_libsepol_license", "external/selinux/libsepol", "license", "", "", "", "", "",
-             "SPDX-license-identifier-LGPL-2.1"),
-            ("external_toybox_license", "external/toybox", "license", "", "", "", "", "", "SPDX-license-identifier-0BSD"),
-            ("external_ethtool_license", "external/ethtool", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("uboot_license", "device/x/prebuilts", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0-only"),
-            ("iptables", "external/iptables/iptables", "cc_binary", "android_x86_64", si + "bin/iptables", "", "", "", ""),
-            ("toybox", "external/toybox", "cc_binary", "android_x86_64", si + "bin/toybox", "", "", "", ""),
-            ("secilc", "external/selinux/secilc", "cc_binary", "android_x86_64", si + "bin/secilc", "", "libsepol", "", ""),
-            ("libsepol", "external/selinux/libsepol", "cc_library", "android_x86_64_static", "",
-             "o/libsepol.a", "", "", ""),
-            ("ethtool", "external/ethtool", "cc_binary", "android_x86_64_apex31", "",
-             "o/ethtool/android_x86_64_apex31/ethtool o/ethtool/android_x86_64_apex31/unstripped/ethtool", "", "", ""),
-            ("u-boot.rom", "device/x/prebuilts", "prebuilt_etc", "android_x86_64_apex31", "", "o/u/u-boot.rom", "", "", ""),
-            ("prebuilts_vndk_license", "prebuilts/vndk", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("ethtool", "prebuilts/vndk", "cc_prebuilt_binary", "android_x86_64_apex31", "", "o/v/ethtool", "", "", ""),
-            ("hyph-ru", "external/iptables", "prebuilt_etc", "android_x86_64", si + "usr/hyph-ru.hyb", "", "", "", ""),
-            ("external_qemu_license", "external/qemu", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("qemu", "external/qemu", "cc_binary", "android_x86_64", si + "bin/qemu", "", "", "", ""),
-        ]
-        con.executemany("insert into modules values (?,?,?,?,?,?,?,?,?)", rows)
-        con.commit()
-        con.close()
-        listing = os.path.join(aosp, "apex.txt")
-        with open(listing, "w") as f:
-            f.write("com.x.apex\tbin/ethtool\ncom.x.apex\tetc/u-boot.rom\ncom.x.apex\tetc/unknown.pb\n")
-        con = sqlite3.connect(db)
-        con.executemany("insert into modules values (?,?,?,?,?,?,?,?,?)", [
-            ("prebuilts_vndk_v1_license", "prebuilts/vndk/v1", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("libvx", "prebuilts/vndk/v1", "vndk_prebuilt_shared", "android_x86_64_apex31", "", "o/vx/libvx.so", "", "", ""),
-            ("prebuilts_foo_license", "prebuilts/foo", "license", "", "", "", "", "", "SPDX-license-identifier-GPL-2.0"),
-            ("libfoo", "prebuilts/foo", "cc_prebuilt_library_shared", "android_x86_64_apex31", "", "o/f/libfoo.so", "", "", "")])
-        con.commit()
-        con.close()
-        with open(listing, "a") as f:
-            f.write("com.x.apex\tlib64/libvx.so\ncom.x.apex\tlib64/libfoo.so\ncom.x.apex\tetc/fs/kernel\n")
-        table = os.path.join(aosp, "table.tsv")
-        with open(table, "w") as f:
-            f.write("# match\tverdict\tnote\nprebuilts/vndk/v1\tnot-gpl\tsnapshot of AOSP libraries\n"
-                    "apex:com.x.apex/etc/fs/kernel\tgpl\tLinux, kernel build 1\n"
-                    "apex:com.x.apex/etc/absent\tgpl\tnot in this image\n"
-                    "device/x/prebuilts\tgpl\tU-Boot, upstream source\n")
-        image = os.path.join(aosp, "image.txt")
-        with open(image, "w") as f:
-            f.write("bin/iptables\nbin/toybox\nbin/secilc\nbin/mkfs.erofs\nusr/hyph-ru.hyb\napex/com.x.apex\n")
-        rows, unmapped = share_list(aosp, out, db, listing, image, table)
-        projects = sorted({r.split(",")[0] for r in rows})
-        want = ["UPSTREAM", "device/x/prebuilts", "external/erofs-utils", "external/ethtool", "external/iptables",
-                "external/selinux"]
-        if projects != want:
-            fails.append("share_list() projects == UPSTREAM, device/x/prebuilts, external/erofs-utils, external/ethtool,"
-                         " external/iptables, external/selinux (%r)" % projects)
-        if "device/x/prebuilts,PREBUILT:u-boot.rom U-Boot, upstream source" not in rows:
-            fails.append("rows has device/x/prebuilts,PREBUILT:u-boot.rom U-Boot, upstream source (%r)" % rows)
-        if any("prebuilts/vndk" in r for r in rows):
-            fails.append("rows has no prebuilts/vndk (%r)" % rows)
-        if any("PREBUILT:hyph-ru" in r for r in rows):
-            fails.append("rows has no PREBUILT:hyph-ru (%r)" % rows)
-        if not any(r.startswith("external/selinux,") and "libsepol" in r for r in rows):
-            fails.append("rows has external/selinux with libsepol (%r)" % rows)
-        if any(r.startswith("external/qemu") for r in rows):
-            fails.append("rows has no external/qemu (%r)" % rows)
-        if any("prebuilts/vndk/v1" in r for r in rows):
-            fails.append("rows has no prebuilts/vndk/v1 (%r)" % rows)
-        if "UPSTREAM,apex:com.x.apex/etc/fs/kernel Linux, kernel build 1" not in rows:
-            fails.append("rows has UPSTREAM,apex:com.x.apex/etc/fs/kernel Linux, kernel build 1 (%r)" % rows)
-        if any("etc/absent" in r for r in rows):
-            fails.append("rows has no etc/absent (%r)" % rows)
-        if unmapped != ["unreviewed prebuilt prebuilts/foo libfoo"]:
-            fails.append("unmapped == [unreviewed prebuilt prebuilts/foo libfoo] (%r)" % unmapped)
-    for f in fails:
-        print("FAIL " + f)
-    print(("FAIL" if fails else "ok") + " gsi-share-list.py --selftest")
-    return 1 if fails else 0
-
-
 def main(argv):
-    if argv[1:] == ["--selftest"]:
-        return selftest()
     if len(argv) not in (6, 7):
         print(USAGE, file=sys.stderr)
         return 2

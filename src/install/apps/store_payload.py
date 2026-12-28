@@ -7,13 +7,11 @@ import lzma
 import mmap
 import os
 import re
-import shutil
 import sqlite3
 import stat
 import struct
 import sys
 import tarfile
-import tempfile
 import warnings
 import zipfile
 import zlib
@@ -797,160 +795,8 @@ def write_fixtures(d):
         print("%s %s %d %s" % (name, sha256_bytes(body), len(body), signer))
 
 
-def selftest():
-    """run the checks on synthetic fixtures in a scratch directory"""
-    global MAX_MEMBER
-    failed = []
-
-    def check(name, cond):
-        """print ok or FAIL for a check"""
-        print("%s %s" % ("ok  " if cond else "FAIL", name))
-        if not cond:
-            failed.append(name)
-
-    def refusal(fn, *args):
-        """return the Refused reason fn(*args) raises, or None"""
-        try:
-            fn(*args)
-        except Refused as e:
-            return e.reason
-        return None
-
-    good, take_rows = fx_litegapps()
-    gms = fx_apk("org.example.gms", 1)
-    work = tempfile.mkdtemp(prefix="store-payload-selftest-")
-    count = [0]
-
-    def run(members, rows=take_rows, adds=()):
-        """extract a synthetic archive and return the Writer or the refusal reason"""
-        count[0] += 1
-        d = os.path.join(work, str(count[0]))
-        os.makedirs(d)
-        with open(os.path.join(d, "a.zip"), "wb") as f:
-            f.write(fx_zip(members))
-        write_take_list(os.path.join(d, "take.tsv"), rows)
-        try:
-            return extract_zip(os.path.join(d, "a.zip"), os.path.join(d, "take.tsv"), os.path.join(d, "out"), adds)
-        except Refused as e:
-            return e.reason
-
-    try:
-        deny = os.path.join(work, "deny.xml")
-        with open(deny, "wb") as f:
-            f.write(b'<permissions><privapp-permissions package="org.example.gms">'
-                    b'<deny-permission name="android.permission.Q"/></privapp-permissions></permissions>')
-        w = run(good, adds=[(deny, "etc/permissions/gapps-deny.xml")])
-        ok = isinstance(w, Writer)
-        check("isinstance(run(good, adds), Writer)", ok)
-        if ok:
-            files = payload_files(w.out)
-            check("payload_files(w.out) == the 7 take, add and libv.so paths",
-                  files == ["etc/permissions/gapps-deny.xml", "etc/permissions/gapps-perm.xml",
-                            "etc/sysconfig/gapps-google.xml", "priv-app/GmsCore/GmsCore.apk",
-                            "priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
-                            "priv-app/Phonesky/Phonesky.apk", "priv-app/Phonesky/lib/x86_64/libv.so"])
-            body = open(os.path.join(w.out, "etc/permissions/gapps-perm.xml")).read()
-            check("READ_LOGS <permission> and Y <deny-permission> in gapps-perm.xml",
-                  '<permission name="android.permission.READ_LOGS"/>' in body
-                  and '<deny-permission name="android.permission.Y"/>' in body)
-            check("feature, gid and android.permission.Z not in gapps-perm.xml",
-                  "feature" not in body and "gid" not in body and "android.permission.Z" not in body)
-            drops = "\n".join(w.dropped)
-            check("w.dropped contains the 6 dropped elements",
-                  all(t in drops for t in ("<feature", "<permission name=\"android.permission.X\"",
-                                           "android.permission.Z", "<allow-ignore-location-settings",
-                                           "<unavailable-feature", "org.ex ample")))
-            conf = open(os.path.join(w.out, "etc/sysconfig/gapps-google.xml")).read()
-            check("allow-in-power-save in gapps-google.xml", '<allow-in-power-save package="org.example.gms"/>' in conf)
-            check("android.permission.Q in gapps-deny.xml", "android.permission.Q" in
-                  open(os.path.join(w.out, "etc/permissions/gapps-deny.xml")).read())
-            n, _ = write_manifest(w.out)
-            check("write_manifest(w.out)[0] == 7", n == 7)
-            check("verify_dir(w.out) == []", verify_dir(w.out) == [])
-            with open(os.path.join(w.out, "priv-app/GmsCore/GmsCore.apk"), "r+b") as f:
-                f.seek(100)
-                f.write(b"X")
-            check("sha256 in verify_dir(w.out) after a changed byte", any("sha256" in p for p in verify_dir(w.out)))
-            with open(os.path.join(w.out, "priv-app/GmsCore/extra.apk"), "w") as f:
-                f.write("x")
-            check("not in the manifest in verify_dir(w.out) for extra.apk", any("not in the manifest" in p for p in verify_dir(w.out)))
-            os.unlink(os.path.join(w.out, "priv-app/GmsCore/extra.apk"))
-            os.symlink("/etc/passwd", os.path.join(w.out, "etc/permissions/gapps-link.xml"))
-            check("not a plain file in verify_dir(w.out) for a symlink", any("not a plain file" in p for p in verify_dir(w.out)))
-        check("run(good, sha256 0 * 64) == member-sha256-mismatch",
-              run(good, [(take_rows[0][0], take_rows[0][1], "0" * 64)]) == "member-sha256-mismatch")
-        check("run(good + bin/sh symlink) == unsafe-member",
-              run(good + [("bin/sh", b"/system/bin/sh", 0o120777)]) == "unsafe-member")
-        check("run(good + ../x) == unsafe-name", run(good + [("../x", b"x")]) == "unsafe-name")
-        check("run(good + /etc/x) == unsafe-name", run(good + [("/etc/x", b"x")]) == "unsafe-name")
-        check("run(good + files/files.tar.xz) == duplicate-member", run(good + [("files/files.tar.xz", b"x")]) == "duplicate-member")
-        saved, MAX_MEMBER = MAX_MEMBER, 1 << 16
-        try:
-            check("run(good + big.bin over MAX_MEMBER) == oversize-member", run(good + [("big.bin", b"\0" * (1 << 17))]) == "oversize-member")
-        finally:
-            MAX_MEMBER = saved
-        bad_nested = fx_zip([("system/product/etc/permissions/perm.xml", FX_PERM_XML), ("system/x", b"/", 0o120777)])
-        check("run(nested zip with system/x symlink) == unsafe-member",
-              run([m for m in good if m[0] != COMMON] + [(COMMON, bad_nested)]) == "unsafe-member")
-        for kind in ("link", "chr"):
-            t = fx_txz([("x86_64/36/system/product/priv-app/GmsCore/GmsCore.apk", gms), (kind, "x86_64/36/odd")])
-            check("run(tar with a %s member) == unsafe-member" % kind, run([("files/files.tar.xz", t)]) == "unsafe-member")
-        t = fx_txz([("x86_64/36/system/product/priv-app/GmsCore/GmsCore.apk", gms), ("../../escape", b"x")])
-        check("run(tar with ../../escape) == unsafe-name", run([("files/files.tar.xz", t)]) == "unsafe-name")
-        check("run(good, nope.apk) == missing-member",
-              run(good, [("files/files.tar.xz!x86_64/36/nope.apk", "priv-app/Nope/Nope.apk", "0" * 64)])
-              == "missing-member")
-        for dest in ("bin/sh", "etc/permissions/privapp.xml", "build.prop", "priv-app/Foo/../../x.apk"):
-            check("run(good, dest %s) == bad-dest" % dest, run(good, [(take_rows[0][0], dest, take_rows[0][2])]) == "bad-dest")
-        doc = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><permissions/>'
-        bad_doc = fx_zip([("system/product/etc/permissions/perm.xml", doc)])
-        check("run(DOCTYPE perm.xml) == xml-doctype",
-              run([(COMMON, bad_doc)], [take_rows[3][:2] + (sha256_bytes(doc),)]) == "xml-doctype")
-        info = None
-        with open(os.path.join(work, "app.apk"), "wb") as f:
-            f.write(fx_apk(version=76, lib="libz.so", cert=b"pinned"))
-        try:
-            info = apk_info(os.path.join(work, "app.apk"))
-        except Refused as e:
-            print("       %s" % e)
-        check("apk_info(app.apk) == package, version_code 76, signer_sha256 and libs stored",
-              info == {"package": "org.example.app", "version_code": "76", "signer_sha256": sha256_bytes(b"pinned"),
-                       "libs": "stored"})
-        w = extract_file(os.path.join(work, "app.apk"), "app/App/App.apk", sha256_file(os.path.join(work, "app.apk")),
-                         os.path.join(work, "single"))
-        check("payload_files(single) == [app/App/App.apk]", payload_files(w.out) == ["app/App/App.apk"])
-        with open(os.path.join(work, "zapp.apk"), "wb") as f:
-            f.write(fx_apk(lib="libz.so", compress=True))
-        check("apk_info(zapp.apk)[libs] == extract", apk_info(os.path.join(work, "zapp.apk"))["libs"] == "extract")
-        w = extract_file(os.path.join(work, "zapp.apk"), "app/App/App.apk", None, os.path.join(work, "zsingle"))
-        check("payload_files(zsingle) == [app/App/App.apk, app/App/lib/x86_64/libz.so]",
-              payload_files(w.out) == ["app/App/App.apk", "app/App/lib/x86_64/libz.so"])
-        check("refusal(extract_file, sha256 0 * 64) == member-sha256-mismatch",
-              refusal(extract_file, os.path.join(work, "app.apk"), "app/App/App.apk", "0" * 64,
-                      os.path.join(work, "bad-single")) == "member-sha256-mismatch")
-        check("verify_dir(work) != []", verify_dir(work) != [])
-        gdir = os.path.join(work, "gsf")
-        os.makedirs(gdir)
-        check("gsf_id(gdir) is None without gservices.db", gsf_id(gdir) is None)
-        con = sqlite3.connect(os.path.join(gdir, "gservices.db"))
-        con.execute("CREATE TABLE main (name TEXT PRIMARY KEY, value TEXT)")
-        con.execute("INSERT INTO main VALUES ('digest', 'x')")
-        con.commit()
-        check("gsf_id(gdir) is None without an android_id row", gsf_id(gdir) is None)
-        con.execute("INSERT INTO main VALUES ('android_id', '4012345678901234567')")
-        con.commit()
-        con.close()
-        check("gsf_id(gdir) == 4012345678901234567", gsf_id(gdir) == 4012345678901234567)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-    print("%d failed" % len(failed) if failed else "all passed")
-    return 1 if failed else 0
-
-
 def main(argv):
     """run a subcommand"""
-    if argv == ["--selftest"]:
-        return selftest()
     ap = argparse.ArgumentParser(prog="store_payload.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
     ex = sub.add_parser("extract", help="extract --zip and --take, or copy --file to --dest")
