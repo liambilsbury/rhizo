@@ -4,7 +4,7 @@ ro.vendor.product.cpu.abilist64=x86_64
 suspend.short_suspend_backoff_enabled=true
 suspend.short_suspend_threshold_millis=1000
 # @RHIZO_SUBST apexd_config
-# @RHIZO_SUBST bootanim_prop
+debug.sf.nobootanimation=1
 ro.vendor.build.security_patch=2025-12-05
 ro.soc.manufacturer=Rhizo
 ro.product.vendor.model=Rhizo on x86_64

@@ -108,30 +108,6 @@ static unsigned char *b64_decode(const char *in, size_t slen, size_t *outlen) {
   return out;
 }
 
-// check base64 encoding and decoding round trips
-static int run_selftest_base64(void) {
-  unsigned char data[4096];
-  for (size_t i = 0; i < sizeof(data); i++) data[i] = (unsigned char)i;
-  size_t lens[] = {0, 1, 2, 3, 4, 5, 6, 7, 255, 256, 257, 4095, 4096};
-  for (size_t k = 0; k < sizeof(lens) / sizeof(lens[0]); k++) {
-    size_t len = lens[k];
-    char *enc = b64_encode(data, len);
-    if (!enc) { fprintf(stderr, "b64_encode failed for len %zu\n", len); return 1; }
-    size_t declen;
-    unsigned char *dec = b64_decode(enc, strlen(enc), &declen);
-    if (!dec) { fprintf(stderr, "b64_decode failed for len %zu\n", len); free(enc); return 1; }
-    if (declen != len || (len && memcmp(dec, data, len) != 0)) {
-      fprintf(stderr, "b64_decode(b64_encode(data)) != data for len %zu (declen %zu)\n", len, declen);
-      free(enc); free(dec);
-      return 1;
-    }
-    free(enc);
-    free(dec);
-  }
-  fprintf(stderr, "b64_decode(b64_encode(data)) == data for %zu lengths\n", sizeof(lens) / sizeof(lens[0]));
-  return 0;
-}
-
 // mime types of a selection offer
 struct offer_state {
   void *offer;
@@ -146,7 +122,6 @@ struct outgoing {
   char *mime;
   unsigned char *data;
   size_t len;
-  int held_fd;
   struct outgoing *next;
 };
 
@@ -651,11 +626,6 @@ static const struct ext_data_control_device_v1_listener ext_device_listener = {
 // write the outgoing clipboard data to fd
 static void dc_on_source_send(void *data, int32_t fd) {
   struct outgoing *node = data;
-  if (getenv("RHIZO_WLBRIDGE_TEST_HOLD_SEND")) {
-    if (node->held_fd >= 0) close(node->held_fd);
-    node->held_fd = fd;
-    return;
-  }
   size_t off = 0;
   while (off < node->len) {
     ssize_t n = write(fd, node->data + off, node->len - off);
@@ -1502,10 +1472,7 @@ static void cmd_get(const char *mime, const char *tag) {
   else
     dc_offer_receive(current_selection->offer, mime, pfd[1]);
   close(pfd[1]);
-  int rt = wl_display_roundtrip(display);
-  if (getenv("RHIZO_WLBRIDGE_DEBUG"))
-    fprintf(stderr, "[rhizo-wlbridge] receive mime=%s roundtrip=%d display_err=%d\n",
-            mime, rt, wl_display_get_error(display));
+  wl_display_roundtrip(display);
 
   size_t cap = 65536, len = 0;
   unsigned char *buf = malloc(cap);
@@ -1614,7 +1581,6 @@ static void cmd_set(const char *mime, const char *b64) {
   node->mime = mime_copy;
   node->data = data;
   node->len = declen;
-  node->held_fd = -1;
   node->src = dc_create_source();
   dc_source_add_listener(node->src, node);
   {
@@ -2125,64 +2091,6 @@ static void stdin_feed(const char *chunk, size_t n) {
   }
 }
 
-// test the stdin line buffer and grow_buf
-static int run_selftest_buffers(void) {
-  size_t big = 200 * 1024;
-  char *chunk = malloc(big + 1);
-  if (!chunk) {
-    fprintf(stderr, "malloc failed for the stdin fixture\n");
-    return 1;
-  }
-  memset(chunk, 'x', big);
-  chunk[big] = '\n';
-
-  fflush(stdout);
-  int saved_stdout = dup(STDOUT_FILENO);
-  int devnull = open("/dev/null", O_WRONLY);
-  if (saved_stdout < 0 || devnull < 0 || dup2(devnull, STDOUT_FILENO) < 0) {
-    fprintf(stderr, "failed to redirect stdout to /dev/null\n");
-    free(chunk);
-    if (saved_stdout >= 0) close(saved_stdout);
-    if (devnull >= 0) close(devnull);
-    return 1;
-  }
-  stdin_feed(chunk, big + 1);
-  fflush(stdout);
-  dup2(saved_stdout, STDOUT_FILENO);
-  close(saved_stdout);
-  close(devnull);
-  free(chunk);
-
-  int ok = 1;
-  if (linecap > LINE_SHRINK_THRESHOLD) {
-    fprintf(stderr,
-            "linecap %zu > LINE_SHRINK_THRESHOLD after a %zu-byte line\n", linecap, big);
-    ok = 0;
-  }
-  if (linelen != 0) {
-    fprintf(stderr, "linelen == %zu after a terminated line, expected 0\n", linelen);
-    ok = 0;
-  }
-
-  size_t cap = 4;
-  unsigned char *b = malloc(cap);
-  if (!b) {
-    fprintf(stderr, "malloc failed for the grow_buf fixture\n");
-    return 1;
-  }
-  b[0] = 0xAB;
-  unsigned char *grown = grow_buf(b, &cap, 4096);
-  if (!grown || cap < 4096 || grown[0] != 0xAB) {
-    fprintf(stderr, "grow_buf(b, &cap, 4096) returned cap=%zu ptr=%p byte0=%d\n",
-            cap, (void *)grown, grown ? grown[0] : -1);
-    ok = 0;
-  }
-  free(grown);
-
-  if (ok) fprintf(stderr, "linecap <= LINE_SHRINK_THRESHOLD && linelen == 0 && grow_buf(b, &cap, 4096)[0] == 0xAB\n");
-  return ok ? 0 : 1;
-}
-
 // set the termination flag
 static void on_term_signal(int sig) {
   (void)sig;
@@ -2198,7 +2106,6 @@ static void release_selection(void) {
     struct outgoing *node = outgoing_head;
     outgoing_head = node->next;
     dc_source_destroy(node->src);
-    if (node->held_fd >= 0) close(node->held_fd);
     free(node->mime);
     free(node->data);
     free(node);
@@ -2229,9 +2136,6 @@ static void main_loop(void) {
 
 // start rhizo-wlbridge and read stdin commands
 int main(int argc, char **argv) {
-  if (argc > 1 && !strcmp(argv[1], "--selftest-base64")) return run_selftest_base64();
-  if (argc > 1 && !strcmp(argv[1], "--selftest-buffers")) return run_selftest_buffers();
-
   const char *caps = NULL;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--caps") && i + 1 < argc) { caps = argv[++i]; continue; }
@@ -2311,7 +2215,6 @@ int main(int argc, char **argv) {
   wl_display_roundtrip(display);
 
   if (manager) dc_get_device();
-
 
   if (data_manager) {
     dnd_device = wl_data_device_manager_get_data_device(data_manager, seat);

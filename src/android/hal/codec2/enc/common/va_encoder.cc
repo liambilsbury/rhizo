@@ -148,8 +148,6 @@ Status VaEncoderBase::Start(uint32_t rt_format, CodedSize coded, uint32_t align_
     p.initial_qp = qp_;
     p.alpha = kVirglRadeonsiAlpha;
     rc_.Reset(p);
-    const char* trace = getenv("RHIZO_ENC_RC_TRACE");
-    rc_trace_ = trace && trace[0] == '1';
   }
   EncLog("encoder started %ux%u coded=%ux%u rc=0x%x bitrate=%u qp=%d packed=0x%x%s", config_.width, config_.height,
          coded.width, coded.height, va_rc_, bitrate_, qp_, packed_used_, driver_.virgl ? " virgl=1" : "");
@@ -486,9 +484,6 @@ Status VaEncoderBase::Emit(const EncPicture& pic, const std::vector<uint8_t>& co
   }
   host_->Output(au.data(), au.size(), pic.tag, pic.pts, pic.idr, false);
   if (frame_rc_) {
-    if (rc_trace_)
-      EncLog("rc tag=%llu type=%s qp=%d used_qp=%d bytes=%zu", static_cast<unsigned long long>(pic.tag),
-             pic.idr ? "I" : "P", pic.qp, used_qp, au.size());
     rc_.Done(pic.idr, pic.qp, used_qp, au.size());
     if (!rc_.p_qp_followed() && !rc_lock_logged_) {
       rc_lock_logged_ = true;

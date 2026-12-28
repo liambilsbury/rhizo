@@ -173,8 +173,6 @@ _NETBPFLOAD_PRELOAD_DIRS = (("/system_ext/bin/hw", "system_ext_upper/bin/hw") if
 NETBPFLOAD_PRELOAD_PATH = _NETBPFLOAD_PRELOAD_DIRS[0] + "/rhizo_netbpfload_preload"
 NETBPFLOAD_PRELOAD_STAGE = RUN_ROOT + "/" + _NETBPFLOAD_PRELOAD_DIRS[1] + "/rhizo_netbpfload_preload"
 
-RHIZO_SF_ACQUIRED_BUFFERS = os.environ.get("RHIZO_SF_ACQUIRED_BUFFERS", "3")
-
 def _default_vendor_dir():
     """return the vendor tree path"""
     return ("/var/lib/rhizo/vendor" if SANDBOX_ID == 0

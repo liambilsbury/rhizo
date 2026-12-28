@@ -1348,60 +1348,6 @@ if _NO_SANDBOX:
     except OSError as e:
         log("failed to write /run/rhizo-primer-flipped (%s)" % e)
 
-if _already_enforcing or os.environ.get("RHIZO_WATCH_POSTFLIP") != "1":
-    _watch_pid = -1
-    log("skipped the post-flip watch, %s" % ("enforce was already 1" if _already_enforcing
-        else "RHIZO_WATCH_POSTFLIP is not 1"))
-else:
-    try:
-        _watch_pid = os.fork()
-    except OSError as e:
-        _watch_pid = -1
-        log("fork failed (%s)" % e)
-if _watch_pid == 0:
-    def _raw_read(_path, _n=256):
-        _fd = os.open(_path, os.O_RDONLY)
-        try:
-            return os.read(_fd, _n)
-        finally:
-            os.close(_fd)
-    def _stat_fields(_pid):
-        try:
-            _fields = _raw_read("/proc/%s/stat" % _pid, 4096).decode().rsplit(")", 1)[1].split()
-            return (_fields[1], _fields[19])
-        except (OSError, IndexError):
-            return ("?", "?")
-    _init_pid_s = str(_init_pid) if _init_pid is not None else None
-    _seen = {}
-    _denied = set()
-    _t_start = time.time()
-    while _init_pid_s and time.time() - _t_start < 20.0:
-        _now = time.time()
-        _pids = {_init_pid_s}
-        try:
-            _pids.update(_raw_read("/proc/%s/task/%s/children" %
-                                   (_init_pid_s, _init_pid_s), 65536).decode().split())
-        except OSError:
-            pass
-        if not os.path.exists("/proc/%s" % _init_pid_s):
-            log("sandbox init exited t=%.4f (+%.4fs)" % (_now, _now - _t_start))
-            break
-        for _pid in sorted(_pids, key=lambda p: int(p)):
-            if _pid in _denied: continue
-            try:
-                _ctx = _raw_read("/proc/%s/attr/current" % _pid).decode().strip("\0").strip()
-            except OSError as _e:
-                _denied.add(_pid)
-                log("failed to read /proc/%s/attr/current (%s)" % (_pid, _e))
-                continue
-            _ppid, _st = _stat_fields(_pid)
-            _sig = (_ctx, _ppid, _st)
-            if _seen.get(_pid) != _sig:
-                _seen[_pid] = _sig
-                log("post-flip pid=%s ppid=%s starttime=%s ctx=%s t=%.4f (+%.4fs)" %
-                    (_pid, _ppid, _st, _ctx, _now, _now - _t_start))
-        time.sleep(0.2)
-    os._exit(0)
 try:
     subprocess.Popen(["/bin/sh", "@RHIZO_PAYLOAD_DIR@/rhizo-avc-capture.sh", "@RHIZO_LOG_DIR@/rhizo-avc.log"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -2394,17 +2340,14 @@ def compile_precompiled_sepolicy(pc, rhizo_cil, wakeup_genfs=None):
         except OSError as e:
             kmsg(f"failed to hash the sepolicy cache key ({e})")
 
-        force_recompile = os.environ.get("RHIZO_SEPOLICY_FORCE_RECOMPILE") == "1"
-        if force_recompile:
-            kmsg("RHIZO_SEPOLICY_FORCE_RECOMPILE=1, secilc without the cache")
-        if (not force_recompile) and cache_path and os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
+        if cache_path and os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
             import shutil as _shsepol
             _shsepol.copy(cache_path, pc)
             touch_cache_entry(cache_path)
             rc = 0
             kmsg(f"precompiled policy cache hit ({os.path.getsize(pc)} bytes)")
         else:
-            if (not force_recompile) and cache_path and os.path.exists(cache_path):
+            if cache_path and os.path.exists(cache_path):
                 kmsg(f"precompiled policy cache entry {cache_path} is empty")
             rc=os.system(gsi_bootstrap_cmd(
                 "bin/secilc",
@@ -2563,8 +2506,7 @@ def stage_selinux_contexts(rhizo_cil_content):
     VULKAN_DRIVER_DIR = os.environ.get("RHIZO_VULKAN_DRIVER_DIR", GPU_DRIVER_DIR)
     vulkan_src = os.path.join(beside(VULKAN_DRIVER_DIR), "hw", "vulkan.rhizo.so")
     vulkan_available = os.path.isfile(vulkan_src)
-    EGL_DRIVER = os.environ.get("RHIZO_EGL_DRIVER", "rhizo")
-    egl_prop = f"ro.hardware.egl={EGL_DRIVER}\n"
+    egl_prop = "ro.hardware.egl=rhizo\n"
     if vulkan_available:
         egl_prop += "ro.hardware.vulkan=rhizo\n"
     RELEASE = os.environ.get("RHIZO_RELEASE", "a16")
@@ -2573,18 +2515,9 @@ def stage_selinux_contexts(rhizo_cil_content):
     else:
         abi32 = "x86" if HOST_ARCH == HOST_ARCH_AMD64 else "armeabi-v7a"
         zygote_prop = "ro.zygote=zygote64_32\nro.vendor.product.cpu.abilist32=%s\n" % abi32
-    apexd_threads = str(max(2, min(os.cpu_count() or 2, 8)))
-    apexd_activation_threads = os.environ.get("RHIZO_APEXD_ACTIVATION_THREADS", apexd_threads)
-    apexd_open_threads = os.environ.get("RHIZO_APEXD_OPEN_THREADS", apexd_threads)
-    apexd_config = (
-        (f"apexd.config.boot_activation.threads={apexd_activation_threads}\n"
-         if apexd_activation_threads else "") +
-        (f"apexd.config.loopback.readahead={os.environ['RHIZO_APEXD_LOOP_READAHEAD']}\n"
-         if os.environ.get("RHIZO_APEXD_LOOP_READAHEAD") else "") +
-        (f"apexd.config.apex_file_open.threads={apexd_open_threads}\n"
-         if apexd_open_threads else "")
-    )
-    bootanim_prop = "" if os.environ.get("RHIZO_BOOTANIM") == "1" else "debug.sf.nobootanimation=1\n"
+    apexd_threads = max(2, min(os.cpu_count() or 2, 8))
+    apexd_config = (f"apexd.config.boot_activation.threads={apexd_threads}\n"
+                    f"apexd.config.apex_file_open.threads={apexd_threads}\n")
     freeform = desktop_profile()
     if freeform:
         os.makedirs(f"{RUN_ROOT}/vendor/etc/permissions", exist_ok=True)
@@ -2595,7 +2528,6 @@ def stage_selinux_contexts(rhizo_cil_content):
         guest_files.read("vendor/build.prop"),
         whole={"zygote_prop": zygote_prop,
                "apexd_config": apexd_config,
-               "bootanim_prop": bootanim_prop,
                "egl_prop": egl_prop,
                "ro_debuggable": "ro.debuggable=1\n" if RHIZO_ADB_ROOT else ""},
         comment_prefix="#"))

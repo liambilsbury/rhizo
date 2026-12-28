@@ -76,7 +76,6 @@ public class Mirror extends BroadcastReceiver {
 
     // apply a mirror or ACTION_RESET intent
     static Outcome handle(Context ctx, Intent intent) {
-        boolean debug = intent.getBooleanExtra("debug", false);
         boolean reset = ACTION_RESET.equals(intent.getAction());
         String what = reset ? "reset" : "mirror";
         Kept kept = new Kept(ctx);
@@ -104,7 +103,7 @@ public class Mirror extends BroadcastReceiver {
         boolean connected = !reset && isConnected(wifi);
         int status = WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_INTERNAL;
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-            status = Suggestions.reconcile(wifi, want, hex, connected, debug, what);
+            status = Suggestions.reconcile(wifi, want, hex, connected, what);
             if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_INTERNAL) {
                 break;
             }
@@ -129,8 +128,7 @@ public class Mirror extends BroadcastReceiver {
             revalidate = revalidate(ctx);
             Log.i(TAG, what + " revalidate=" + revalidate);
         }
-        Log.i(TAG, what + " done kept=" + want.size() + " connected=" + connected
-                + (debug ? " ssid_hex=" + hex : ""));
+        Log.i(TAG, what + " done kept=" + want.size() + " connected=" + connected);
         return new Outcome(Activity.RESULT_OK, "ok kept=" + want.size()
                 + " connected=" + (connected ? 1 : 0) + " reconnect=" + (reconnect ? 1 : 0)
                 + " revalidate=" + revalidate);

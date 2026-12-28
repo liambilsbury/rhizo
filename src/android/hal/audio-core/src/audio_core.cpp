@@ -338,8 +338,7 @@ class HostSource {
   void connect() {
     disconnect();
     mLastAttemptNs = monotonicNs();
-    const char* env = getenv("RHIZO_AUDIO_MIC_SOCKET");
-    const std::string path = env && *env ? env : "/dev/socket/rhizo_audio/mic";
+    const std::string path = "/dev/socket/rhizo_audio/mic";
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) {
       klogf("[record] socket() failed (%s)", strerror(errno));

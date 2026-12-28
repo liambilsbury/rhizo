@@ -4,7 +4,7 @@ set -u
 LOG="${1:?rhizo-avc-capture.sh <logfile>}"
 exec 9<"$(dirname "$LOG")"
 flock -n 9 || exit 0
-CAP="${RHIZO_AVC_CAP_BYTES:-268435456}"
+CAP=268435456
 EVERY="${RHIZO_AVC_CHECK_LINES:-2000}"
 
 rm -f "$LOG.1"

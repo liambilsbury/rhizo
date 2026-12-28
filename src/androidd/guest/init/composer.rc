@@ -18,12 +18,8 @@ service vendor.rhizo-composer /vendor/bin/hw/rhizo-composer
     setenv WAYLAND_DISPLAY wayland-0
     setenv XDG_RUNTIME_DIR /dev/socket/rhizo_wayland
 # @RHIZO_SUBST no_resize
-# @RHIZO_SUBST composer_verbose
-# @RHIZO_SUBST composer_unreliable_fences
-# @RHIZO_SUBST composer_pacing
 # @RHIZO_SUBST composer_debug
 # @RHIZO_SUBST resize_trace
-# @RHIZO_SUBST composer_vsync_min_gap
 # @RHIZO_SUBST composer_device
 # @RHIZO_SUBST display_pool_idle_s
 # @RHIZO_SUBST display_pool_enabled

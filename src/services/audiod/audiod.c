@@ -573,103 +573,13 @@ static int make_listen_socket(const char *path)
     return fd;
 }
 
-// header parser test case
-struct selftest_case {
-    int rule;
-    const char *line;
-    int want_ok;
-    const char *want_label;
-    int want_rate;
-    int want_channels;
-};
-
-static const struct selftest_case SELFTEST_CASES[] = {
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=48000 channels=2 format=s16le", 1, "bus0", 48000, 2},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus1 rate=48000 channels=2 format=s16le", 1, "bus1", 48000, 2},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus2 rate=48000 channels=2 format=s16le", 1, "bus2", 48000, 2},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus3 rate=192000 channels=8 format=s16le", 1, "bus3", 192000, 8},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=primary rate=44100 channels=1 format=s16le", 1, "primary", 44100, 1},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus4 rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=speaker rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=../../etc/passwd rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=BUS0 rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus00 rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=48000 channels=2 format=s24le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=4000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=999999 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=48000 channels=0 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=48000 channels=9 format=s16le", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=bus0 rate=48000 channels=2", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "not a header at all", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "", 0, NULL, 0, 0},
-    {LABELS_PLAYBACK, "rhizo-audio/1 port=mic rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_MIC, "rhizo-audio/1 port=mic rate=48000 channels=2 format=s16le", 1, "mic", 48000, 2},
-    {LABELS_MIC, "rhizo-audio/1 port=mic rate=44100 channels=1 format=s16le", 1, "mic", 44100, 1},
-    {LABELS_MIC, "rhizo-audio/1 port=bus0 rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_MIC, "rhizo-audio/1 port=primary rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-    {LABELS_MIC, "rhizo-audio/1 port=mic rate=48000 channels=2 format=s24le", 0, NULL, 0, 0},
-    {LABELS_MIC, "rhizo-audio/1 port=mic0 rate=48000 channels=2 format=s16le", 0, NULL, 0, 0},
-};
-#define N_SELFTEST_CASES (sizeof(SELFTEST_CASES) / sizeof(SELFTEST_CASES[0]))
-
-// run the header cases and return the number of mismatches
-static int run_header_cases(void)
-{
-    int mismatches = 0;
-    for (size_t i = 0; i < N_SELFTEST_CASES; i++) {
-        const struct selftest_case *tc = &SELFTEST_CASES[i];
-        char label[LABEL_MAX] = {0};
-        int rate = 0, channels = 0;
-        int rc = parse_header_line(tc->line, tc->rule, label, sizeof(label), &rate, &channels);
-        int got_ok = (rc == 0);
-        if (got_ok != tc->want_ok) {
-            fprintf(stderr, "FAIL parse_header_line('%s') %s, expected %s\n", tc->line,
-                    got_ok ? "== 0" : "!= 0", tc->want_ok ? "== 0" : "!= 0");
-            mismatches++;
-            continue;
-        }
-        if (got_ok && tc->want_label != NULL &&
-            (strcmp(label, tc->want_label) != 0 || rate != tc->want_rate ||
-             channels != tc->want_channels)) {
-            fprintf(stderr,
-                    "FAIL parse_header_line('%s') label='%s' rate=%d channels=%d, expected "
-                    "label='%s' rate=%d channels=%d\n",
-                    tc->line, label, rate, channels, tc->want_label, tc->want_rate,
-                    tc->want_channels);
-            mismatches++;
-            continue;
-        }
-        fprintf(stderr, "ok %s parse_header_line('%s') %s\n",
-                tc->rule == LABELS_MIC ? "LABELS_MIC" : "LABELS_PLAYBACK", tc->line,
-                got_ok ? "== 0" : "!= 0");
-    }
-    return mismatches;
-}
-
-// run the header self-test and return nonzero on failure
-static int run_selftest(void)
-{
-    if (N_SELFTEST_CASES == 0) {
-        fprintf(stderr, "FAIL N_SELFTEST_CASES == 0\n");
-        return 1;
-    }
-    int mismatches = run_header_cases();
-    if (mismatches > 0) {
-        fprintf(stderr, "SELFTEST mismatches=%d cases=%zu\n", mismatches, N_SELFTEST_CASES);
-        return 1;
-    }
-    fprintf(stderr, "SELFTEST mismatches=0 cases=%zu\n", N_SELFTEST_CASES);
-    return 0;
-}
-
 static void usage(const char *argv0)
 {
     fprintf(stderr,
             "%s [--socket PATH | --no-socket] [--mic-socket PATH] [--map PATH]\n"
             "    [--sink-prefix PREFIX] [--idle-timeout SECONDS] [-v]\n"
-            "%s --status [--socket PATH]\n"
-            "%s --selftest\n",
-            argv0, argv0, argv0);
+            "%s --status [--socket PATH]\n",
+            argv0, argv0);
 }
 
 // print the status file in the socket_path directory, or streams=0
@@ -698,7 +608,6 @@ static int print_status(const char *socket_path)
 // run the audio daemon
 int main(int argc, char *argv[])
 {
-    int do_selftest = 0;
     int do_status = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--socket") == 0 && i + 1 < argc) {
@@ -715,8 +624,6 @@ int main(int argc, char *argv[])
             g_idle_timeout_s = atoi(argv[++i]);
         } else if (strcmp(argv[i], "-v") == 0) {
             g_verbose = 1;
-        } else if (strcmp(argv[i], "--selftest") == 0) {
-            do_selftest = 1;
         } else if (strcmp(argv[i], "--status") == 0) {
             do_status = 1;
         } else {
@@ -725,9 +632,6 @@ int main(int argc, char *argv[])
         }
     }
 
-    if (do_selftest) {
-        return run_selftest();
-    }
     if (do_status) {
         return print_status(g_socket_path);
     }

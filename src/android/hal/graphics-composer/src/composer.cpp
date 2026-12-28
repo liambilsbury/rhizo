@@ -74,32 +74,6 @@ void klog(const char* msg) {
   if (debugLog) { fprintf(debugLog, "%s\n", msg); fflush(debugLog); }
 }
 
-// read RHIZO_COMPOSER_VERBOSE from the environment
-bool composerVerboseFrames() {
-  static const bool on = getenv("RHIZO_COMPOSER_VERBOSE") != nullptr;
-  return on;
-}
-
-// read RHIZO_COMPOSER_UNRELIABLE_FENCES from the environment
-bool composerUnreliableFences() {
-  static const bool off = getenv("RHIZO_COMPOSER_UNRELIABLE_FENCES") != nullptr;
-  return !off;
-}
-
-// RHIZO_COMPOSER_PACING modes
-enum class ComposerPacingMode { kOff, kNatural, kFull };
-// read RHIZO_COMPOSER_PACING from the environment
-ComposerPacingMode composerPacingMode() {
-  static const ComposerPacingMode mode = [] {
-    const char* v = getenv("RHIZO_COMPOSER_PACING");
-    if (!v) return ComposerPacingMode::kOff;
-    if (!strcmp(v, "natural")) return ComposerPacingMode::kNatural;
-    if (!strcmp(v, "full")) return ComposerPacingMode::kFull;
-    return ComposerPacingMode::kOff;
-  }();
-  return mode;
-}
-
 // read RHIZO_RESIZE_TRACE from the environment
 bool resizeTraceEnabled() {
   static const bool on = [] {
@@ -126,21 +100,7 @@ bool composerDeviceEnabled() {
   return on;
 }
 
-// read RHIZO_COMPOSER_VSYNC_MIN_GAP from the environment, default 90
-int composerVsyncMinGapPct() {
-  static const int pct = [] {
-    const char* v = getenv("RHIZO_COMPOSER_VSYNC_MIN_GAP");
-    if (!v) return 90;
-    char* end = nullptr;
-    long n = strtol(v, &end, 10);
-    if (end == v || *end != '\0' || n < 0 || n > 100) {
-      klog("failed to parse RHIZO_COMPOSER_VSYNC_MIN_GAP");
-      return 90;
-    }
-    return static_cast<int>(n);
-  }();
-  return pct;
-}
+constexpr int kVsyncMinGapPct = 90;
 
 // read RHIZO_COMPOSER_DEBUG from the environment
 bool composerDebugEnabled() {
@@ -759,8 +719,6 @@ class RhizoComposerClient : public BnComposerClient {
       int64_t tValidated = 0;
 
       if (cmd.validateDisplay || cmd.presentOrValidateDisplay) {
-        ds->expectedPresentTimeNanos =
-            cmd.expectedPresentTime.has_value() ? cmd.expectedPresentTime->timestampNanos : 0;
 
         const int64_t device = DeviceCandidate(*ds);
         ds->deviceLayer = device;
@@ -807,12 +765,6 @@ class RhizoComposerClient : public BnComposerClient {
       }
 
       if (cmd.presentDisplay || presentedNow) {
-        if (composerVerboseFrames()) {
-          klogf("DisplayCommand display=%lld presentDisplay=%d presentOrValidateDisplay=%d validateDisplay=%d clientTarget=%d layers=%zu",
-                static_cast<long long>(cmd.display), cmd.presentDisplay,
-                cmd.presentOrValidateDisplay, cmd.validateDisplay, cmd.clientTarget.has_value(),
-                cmd.layers.size());
-        }
         const int64_t tPresent0 = NowNanos();
         fenceWaitNs_ = 0;
         if (ds->deviceLayer >= 0) {
@@ -829,8 +781,6 @@ class RhizoComposerClient : public BnComposerClient {
         ds->costPresent.add(tPresent1 - tPresent0 - fenceWaitNs_);
         (void)tValidated;
         ReportCompositionStatsLocked(ds, cmd.display);
-
-        if (!PaceExpectedPresentTime(lg, cmd.display)) continue;
 
         const int64_t tFences0 = NowNanos();
         PresentFence pf;
@@ -1494,48 +1444,7 @@ class RhizoComposerClient : public BnComposerClient {
     bool removing = false;
     int removingCallsLogged = 0;
     int64_t lastFrameworkQueryNs = 0;
-    int64_t lastPresentSignalNs = 0;
-    int64_t expectedPresentTimeNanos = 0;
   };
-
-  // wait for expectedPresentTime
-  bool PaceExpectedPresentTime(std::unique_lock<std::mutex>& lg, int64_t display) {
-    DisplayState* ds = FindLocked(display);
-    if (!ds) return false;
-    const ComposerPacingMode mode = composerPacingMode();
-    if (mode == ComposerPacingMode::kOff) {
-      ds->expectedPresentTimeNanos = 0;
-      ds->lastPresentSignalNs = NowNanos();
-      return true;
-    }
-    int64_t natural, target;
-    if (mode == ComposerPacingMode::kNatural) {
-      const int64_t kNaturalSpacingNs = kVsyncPeriodNs / 2 + 1000000;
-      natural = ds->lastPresentSignalNs > 0 ? ds->lastPresentSignalNs + kNaturalSpacingNs : 0;
-      target = natural;
-    } else {
-      natural = ds->lastPresentSignalNs > 0 ? ds->lastPresentSignalNs + kVsyncPeriodNs : 0;
-      target = std::max(natural, ds->expectedPresentTimeNanos);
-    }
-    ds->expectedPresentTimeNanos = 0;
-    if (target > 0) {
-      int64_t deltaNs = target - NowNanos();
-      constexpr int64_t kMaxWaitNs = 2LL * 1000 * 1000 * 1000;
-      if (deltaNs > 0) {
-        if (deltaNs > kMaxWaitNs) deltaNs = kMaxWaitNs;
-        struct timespec ts;
-        ts.tv_sec = deltaNs / 1000000000LL;
-        ts.tv_nsec = deltaNs % 1000000000LL;
-        lg.unlock();
-        nanosleep(&ts, nullptr);
-        lg.lock();
-        ds = FindLocked(display);
-        if (!ds) return false;
-      }
-    }
-    ds->lastPresentSignalNs = NowNanos();
-    return true;
-  }
 
   static constexpr int64_t kQuiescenceGapNs = 50LL * 1000 * 1000;
   static constexpr int64_t kQuiescenceMaxWaitNs = 1500LL * 1000 * 1000;
@@ -2134,12 +2043,8 @@ class RhizoComposerClient : public BnComposerClient {
     if (fenceFd >= 0 && ds.readback.fd >= 0) {
       struct pollfd pfd{fenceFd, POLLIN, 0};
       const int64_t tWait0 = NowNanos();
-      int pr = poll(&pfd, 1, kClientTargetFenceWaitMs);
+      poll(&pfd, 1, kClientTargetFenceWaitMs);
       fenceWaitNs_ += NowNanos() - tWait0;
-      if (composerVerboseFrames()) {
-        klogf("clientTarget fence=%d poll_ret=%d revents=0x%x (timeout=%d)", fenceFd, pr,
-              pfd.revents, pr == 0);
-      }
     }
 
     const rhizo::DecodedHandle* decoded = nullptr;
@@ -4410,7 +4315,7 @@ class RhizoComposerClient : public BnComposerClient {
           (unsigned long long)(ds->timerTakeovers - ds->timerTakeoversReported),
           (long long)(elapsedNs / 1000000),
           (unsigned long long)ds->vsyncRecv, (unsigned long long)ds->vsyncSent,
-          ds->vsyncPeriodNs / 1e6, composerVsyncMinGapPct());
+          ds->vsyncPeriodNs / 1e6, kVsyncMinGapPct);
     ds->vsyncRecvReported = ds->vsyncRecv;
     ds->vsyncSentReported = ds->vsyncSent;
     ds->vsyncDroppedReported = ds->vsyncDropped;
@@ -4430,7 +4335,7 @@ class RhizoComposerClient : public BnComposerClient {
       std::lock_guard<std::mutex> lg(mutex_);
       DisplayState* ds = FindLocked(displayId);
       if (!ds || !ds->vsyncEnabled) return;
-      const int64_t minGapNs = (ds->vsyncPeriodNs * composerVsyncMinGapPct()) / 100;
+      const int64_t minGapNs = (ds->vsyncPeriodNs * kVsyncMinGapPct) / 100;
       ds->vsyncRecv++;
       ds->lastVsyncNs = now;
       if (now - ds->lastSentVsyncNs < minGapNs) {
@@ -4523,7 +4428,7 @@ class RhizoComposerClient : public BnComposerClient {
       }
       ds->lastVsyncNs = stamp;
       if (!ds->vsyncEnabled) return;
-      const int64_t minGapNs = (ds->vsyncPeriodNs * composerVsyncMinGapPct()) / 100;
+      const int64_t minGapNs = (ds->vsyncPeriodNs * kVsyncMinGapPct) / 100;
       if (stamp - ds->lastSentVsyncNs < minGapNs) {
         ds->vsyncDropped++;
         ReportVsyncStatsLocked(ds, displayId, now);
@@ -4727,8 +4632,7 @@ class RhizoComposer : public BnComposer {
   }
   // return the composer capabilities
   ScopedAStatus getCapabilities(std::vector<Capability>* out) override {
-    *out = composerUnreliableFences() ? std::vector<Capability>{Capability::PRESENT_FENCE_IS_NOT_RELIABLE}
-                                       : std::vector<Capability>{};
+    *out = {Capability::PRESENT_FENCE_IS_NOT_RELIABLE};
     return ok();
   }
 

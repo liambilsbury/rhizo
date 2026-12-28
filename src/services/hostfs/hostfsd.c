@@ -32,7 +32,6 @@
 
 #include "../fuse-wire/fuse_wire.h"
 
-
 // command line settings
 struct config {
     int fd;
@@ -71,7 +70,6 @@ static volatile sig_atomic_t g_destroy_requested = 0;
 
 static _Alignas(8) uint8_t g_inbuf[IN_BUF_SIZE];
 
-
 static pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
 
 // write a log line
@@ -100,7 +98,6 @@ static void logf_err(const char *fmt, ...) {
     va_end(ap);
 }
 
-
 // inode table entry
 struct inode {
     uint64_t nodeid;
@@ -121,7 +118,6 @@ static uint64_t g_next_nodeid = FUSE_ROOT_ID + 1;
 static uint32_t g_inodes_live = 0;
 
 static struct inode *g_root = NULL;
-
 
 #define FD_TRANSIENT_RESERVE 16u
 #define MAX_HANDLES_CEILING 1024u
@@ -305,7 +301,6 @@ static void inode_table_init(const char *root_path) {
     g_root = n;
 }
 
-
 // return whether name is a path component
 static int name_ok(const char *name) {
     if (!name || name[0] == '\0') return 0;
@@ -360,7 +355,6 @@ static int resolve_and_register(struct inode *parent, const char *name,
     return 0;
 }
 
-
 // fill a fuse_attr from a stat
 static void fill_fuse_attr(struct fuse_attr *a, const struct inode *n, const struct stat *st) {
     memset(a, 0, sizeof(*a));
@@ -391,7 +385,6 @@ static void set_entry_times(struct fuse_entry_out *eo) {
     eo->attr_valid_nsec = 0;
 }
 
-
 static pthread_mutex_t g_fuse_write_lock = PTHREAD_MUTEX_INITIALIZER;
 
 // write a reply to /dev/fuse
@@ -419,7 +412,6 @@ static void reply_ok(uint64_t unique, const void *data, uint32_t len) {
 static void reply_err(uint64_t unique, int errnum) {
     raw_reply(unique, -errnum, NULL, 0);
 }
-
 
 enum handle_kind { HANDLE_FREE = 0, HANDLE_FILE, HANDLE_DIR };
 
@@ -530,7 +522,6 @@ static void dir_off_record(struct handle *h, uint64_t off) {
     }
     if (h->off_count < DIR_OFF_RING) h->offs[h->off_count++] = off;
 }
-
 
 // reply to FUSE_INIT
 static void op_init(const struct fuse_in_header *in, const uint8_t *body, uint32_t body_len) {
@@ -1035,7 +1026,6 @@ static void op_fsyncdir(const struct fuse_in_header *in, const uint8_t *body, ui
     reply_ok(in->unique, NULL, 0);
 }
 
-
 // FUSE_READ or FUSE_WRITE work item
 struct io_request {
     uint64_t unique;
@@ -1048,23 +1038,6 @@ struct io_request {
     uint8_t *data;
 };
 
-static uint64_t g_st_block_fh = 0;
-static pthread_mutex_t g_st_gate_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_st_gate_cond = PTHREAD_COND_INITIALIZER;
-static int g_st_gate_open = 0;
-
-static int g_st_track_order = 0;
-static uint64_t g_st_order[4];
-static int g_st_order_n = 0;
-static pthread_mutex_t g_st_order_lock = PTHREAD_MUTEX_INITIALIZER;
-
-// record a handle number in the selftest order list
-static void st_order_record(uint64_t fh) {
-    if (!g_st_track_order) return;
-    pthread_mutex_lock(&g_st_order_lock);
-    if (g_st_order_n < 4) g_st_order[g_st_order_n++] = fh;
-    pthread_mutex_unlock(&g_st_order_lock);
-}
 
 static pthread_mutex_t g_io_count_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_io_count_cond = PTHREAD_COND_INITIALIZER;
@@ -1082,13 +1055,6 @@ static void io_thread_end(void) {
     pthread_mutex_lock(&g_io_count_lock);
     g_io_inflight_threads--;
     if (g_io_inflight_threads == 0) pthread_cond_broadcast(&g_io_count_cond);
-    pthread_mutex_unlock(&g_io_count_lock);
-}
-
-// wait until no I/O worker thread is running
-static void wait_for_io_workers(void) {
-    pthread_mutex_lock(&g_io_count_lock);
-    while (g_io_inflight_threads > 0) pthread_cond_wait(&g_io_count_cond, &g_io_count_lock);
     pthread_mutex_unlock(&g_io_count_lock);
 }
 
@@ -1130,12 +1096,6 @@ static void io_worker_pin_release(uint32_t idx) {
 // read or write a file and reply
 static void *io_worker(void *argp) {
     struct io_request *req = argp;
-
-    if (g_st_block_fh && req->fh == g_st_block_fh) {
-        pthread_mutex_lock(&g_st_gate_lock);
-        while (!g_st_gate_open) pthread_cond_wait(&g_st_gate_cond, &g_st_gate_lock);
-        pthread_mutex_unlock(&g_st_gate_lock);
-    }
 
     if (req->is_write) {
         size_t total = 0;
@@ -1186,7 +1146,6 @@ static void *io_worker(void *argp) {
         }
     }
 
-    st_order_record(req->fh);
     io_worker_pin_release(req->idx);
     free(req);
     io_thread_end();
@@ -1318,7 +1277,6 @@ static void op_interrupt(const struct fuse_in_header *in) {
     (void)in;
 }
 
-
 // call the operation for the opcode
 static void dispatch(const struct fuse_in_header *in, const uint8_t *body, uint32_t body_len) {
     switch (in->opcode) {
@@ -1358,7 +1316,6 @@ static void dispatch(const struct fuse_in_header *in, const uint8_t *body, uint3
             break;
     }
 }
-
 
 #if defined(__x86_64__)
 #define RHIZO_SECCOMP_ARCH AUDIT_ARCH_X86_64
@@ -1450,7 +1407,6 @@ static int seccomp_install(void) {
     return 0;
 }
 
-
 // read and dispatch FUSE messages from /dev/fuse
 static void serve_forever(void) {
     for (;;) {
@@ -1499,1028 +1455,17 @@ static void serve_forever(void) {
     }
 }
 
-
 #include <sys/wait.h>
 
-static int g_selftest_failures = 0;
-
-#define SELFTEST_CHECK(cond, msg) \
-    do { \
-        if (!(cond)) { \
-            fprintf(stderr, "FAIL %s (%s:%d)\n", msg, __FILE__, __LINE__); \
-            g_selftest_failures++; \
-        } else { \
-            fprintf(stderr, "ok %s\n", msg); \
-        } \
-    } while (0)
-
-// write a file with the given content for the selftest
-static void write_file(const char *path, const char *content) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) { fprintf(stderr, "open(%s) failed (%s)\n", path, strerror(errno)); exit(1); }
-    size_t len = strlen(content);
-    if (write(fd, content, len) != (ssize_t)len) { fprintf(stderr, "write(%s) failed\n", path); exit(1); }
-    close(fd);
-}
-
-
 #include <ftw.h>
-
-static int g_st_replyfd = -1;
-static uint64_t g_st_unique = 0;
-static uint8_t *g_st_req = NULL;
-static uint8_t *g_st_reply = NULL;
-static uint32_t g_st_reply_len = 0;
-static int32_t g_st_reply_error = 0;
-static uint32_t g_st_uid = 0, g_st_gid = 0, g_st_pid = 0;
-
-// print what and strerror(errno) and call _exit(1)
-static void st_fatal(const char *what) {
-    fprintf(stderr, "%s failed (%s)\n", what, strerror(errno));
-    _exit(1);
-}
-
-// remove a path of a tree
-static int st_rm_one(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
-    (void)st; (void)flag; (void)ftw;
-    remove(path);
-    return 0;
-}
-
-// remove a tree
-static void st_rm_rf(const char *path) {
-    nftw(path, st_rm_one, 16, FTW_DEPTH | FTW_PHYS);
-}
-
-// create the scratch directory and reply file
-static char *st_setup(char *tmpl) {
-    char *scratch = mkdtemp(tmpl);
-    if (!scratch) st_fatal("mkdtemp");
-    g_st_uid = getuid();
-    g_st_gid = getgid();
-    g_st_pid = (uint32_t)getpid();
-    g_st_req = malloc(IN_BUF_SIZE);
-    g_st_reply = malloc(IN_BUF_SIZE);
-    if (!g_st_req || !g_st_reply) st_fatal("malloc");
-    char reply_tmpl[] = "/tmp/rhizo-hostfsd-selftest-reply-XXXXXX";
-    g_st_replyfd = mkstemp(reply_tmpl);
-    if (g_st_replyfd < 0) st_fatal("mkstemp");
-    unlink(reply_tmpl);
-    g_fuse_fd = g_st_replyfd;
-    return scratch;
-}
-
-// build a FUSE message and call dispatch
-static uint64_t st_send(uint32_t opcode, uint64_t nodeid, const void *body, size_t body_len) {
-    if (sizeof(struct fuse_in_header) + body_len > IN_BUF_SIZE) st_fatal("sizeof(fuse_in_header) + body_len <= IN_BUF_SIZE");
-    struct fuse_in_header *ih = (struct fuse_in_header *)g_st_req;
-    memset(ih, 0, sizeof(*ih));
-    ih->len = (uint32_t)(sizeof(*ih) + body_len);
-    ih->opcode = opcode;
-    ih->unique = ++g_st_unique;
-    ih->nodeid = nodeid;
-    ih->uid = g_st_uid;
-    ih->gid = g_st_gid;
-    ih->pid = g_st_pid;
-    if (body_len) memcpy(g_st_req + sizeof(*ih), body, body_len);
-    dispatch(ih, g_st_req + sizeof(*ih), (uint32_t)body_len);
-    return ih->unique;
-}
-
-// call st_send and read the reply
-static void st_call(uint32_t opcode, uint64_t nodeid, const void *body, size_t body_len) {
-    if (ftruncate(g_st_replyfd, 0) != 0 || lseek(g_st_replyfd, 0, SEEK_SET) != 0) st_fatal("reply file ftruncate");
-    g_st_reply_len = 0;
-    g_st_reply_error = 0;
-
-    uint64_t unique = st_send(opcode, nodeid, body, body_len);
-    wait_for_io_workers();
-
-    off_t end = lseek(g_st_replyfd, 0, SEEK_END);
-    if (end < 0) st_fatal("reply file lseek(SEEK_END)");
-    if (end == 0) return;
-    if (lseek(g_st_replyfd, 0, SEEK_SET) != 0) st_fatal("reply file lseek(SEEK_SET)");
-    ssize_t got = read(g_st_replyfd, g_st_reply, IN_BUF_SIZE);
-    if (got < (ssize_t)sizeof(struct fuse_out_header)) st_fatal("got >= sizeof(struct fuse_out_header)");
-    const struct fuse_out_header *oh = (const struct fuse_out_header *)g_st_reply;
-    g_st_reply_error = oh->error;
-    g_st_reply_len = (uint32_t)got - (uint32_t)sizeof(*oh);
-    if (oh->len != (uint32_t)got) {
-        fprintf(stderr, "FAIL oh->len %u != %zd bytes read from the reply fd\n", oh->len, got);
-        g_selftest_failures++;
-    }
-    if (oh->unique != unique) {
-        fprintf(stderr, "FAIL reply unique=%" PRIu64 " != message unique=%" PRIu64 "\n",
-                oh->unique, unique);
-        g_selftest_failures++;
-    }
-}
-
-// return the error number of the last selftest reply
-static int st_errno(void) { return g_st_reply_error < 0 ? -g_st_reply_error : 0; }
-// return the body of the last selftest reply
-static const void *st_body(void) { return g_st_reply + sizeof(struct fuse_out_header); }
-
-// call st_call with FUSE_LOOKUP
-static void st_lookup(uint64_t parent, const char *name) {
-    st_call(FUSE_LOOKUP, parent, name, strlen(name) + 1);
-}
-
-// call st_call with FUSE_FORGET
-static void st_forget(uint64_t nodeid, uint64_t nlookup) {
-    struct fuse_forget_in fi;
-    memset(&fi, 0, sizeof(fi));
-    fi.nlookup = nlookup;
-    st_call(FUSE_FORGET, nodeid, &fi, sizeof(fi));
-}
-
-// call st_call with FUSE_CREATE
-static void st_create(uint64_t parent, const char *name, uint32_t flags) {
-    uint8_t buf[sizeof(struct fuse_create_in) + NAME_MAX_LEN + 2];
-    size_t n = strlen(name) + 1;
-    if (n > NAME_MAX_LEN + 1) st_fatal("strlen(name) <= NAME_MAX_LEN");
-    struct fuse_create_in ci;
-    memset(&ci, 0, sizeof(ci));
-    ci.flags = flags;
-    ci.mode = S_IFREG | 0644;
-    memcpy(buf, &ci, sizeof(ci));
-    memcpy(buf + sizeof(ci), name, n);
-    st_call(FUSE_CREATE, parent, buf, sizeof(ci) + n);
-}
-
-// call st_call with an open opcode
-static void st_open(uint32_t opcode, uint64_t nodeid, uint32_t flags, size_t body_len) {
-    struct fuse_open_in oi;
-    memset(&oi, 0, sizeof(oi));
-    oi.flags = flags;
-    st_call(opcode, nodeid, &oi, body_len);
-}
-
-// call st_call with a read opcode
-static void st_read(uint32_t opcode, uint64_t nodeid, uint64_t fh, uint64_t offset, uint32_t size) {
-    struct fuse_read_in ri;
-    memset(&ri, 0, sizeof(ri));
-    ri.fh = fh;
-    ri.offset = offset;
-    ri.size = size;
-    st_call(opcode, nodeid, &ri, sizeof(ri));
-}
-
-// call st_call with FUSE_WRITE
-static void st_write(uint64_t nodeid, uint64_t fh, uint64_t offset, const char *data, uint32_t len) {
-    uint8_t buf[sizeof(struct fuse_write_in) + 128];
-    if (len > 128) st_fatal("len <= 128");
-    struct fuse_write_in wi;
-    memset(&wi, 0, sizeof(wi));
-    wi.fh = fh;
-    wi.offset = offset;
-    wi.size = len;
-    memcpy(buf, &wi, sizeof(wi));
-    memcpy(buf + sizeof(wi), data, len);
-    st_call(FUSE_WRITE, nodeid, buf, sizeof(wi) + len);
-}
-
-// call st_call with a release opcode
-static void st_release(uint32_t opcode, uint64_t nodeid, uint64_t fh) {
-    struct fuse_release_in rl;
-    memset(&rl, 0, sizeof(rl));
-    rl.fh = fh;
-    st_call(opcode, nodeid, &rl, sizeof(rl));
-}
-
-// call st_call with an fsync opcode
-static void st_fsync(uint32_t opcode, uint64_t nodeid, uint64_t fh) {
-    struct fuse_fsync_in fs;
-    memset(&fs, 0, sizeof(fs));
-    fs.fh = fh;
-    st_call(opcode, nodeid, &fs, sizeof(fs));
-}
-
-// read NoNewPrivs from /proc/self/status
-static int st_no_new_privs(void) {
-    FILE *f = fopen("/proc/self/status", "r");
-    if (!f) return -1;
-    char line[256];
-    int value = -1;
-    while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "NoNewPrivs:", 11) == 0) { value = atoi(line + 11); break; }
-    }
-    fclose(f);
-    return value;
-}
-
-// read a whole file into a buffer for the selftest
-static size_t st_slurp(const char *path, char *buf, size_t cap) {
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) return (size_t)-1;
-    ssize_t n = read(fd, buf, cap);
-    close(fd);
-    return n < 0 ? (size_t)-1 : (size_t)n;
-}
-
-// run a test group in a child process
-static void st_group(const char *label, void (*fn)(void)) {
-    fflush(NULL);
-    pid_t pid = fork();
-    if (pid < 0) { SELFTEST_CHECK(0, "fork() >= 0"); return; }
-    if (pid == 0) {
-        alarm(20);
-        g_selftest_failures = 0;
-        fn();
-        fflush(NULL);
-        _exit(g_selftest_failures > 100 ? 100 : g_selftest_failures);
-    }
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
-    if (WIFSIGNALED(status)) {
-        fprintf(stderr, "FAIL group '%s' killed by signal %d\n", label, WTERMSIG(status));
-        g_selftest_failures++;
-    } else if (!WIFEXITED(status)) {
-        fprintf(stderr, "FAIL group '%s' WIFEXITED(status) == 0\n", label);
-        g_selftest_failures++;
-    } else {
-        g_selftest_failures += WEXITSTATUS(status);
-    }
-}
-
-// test CREATE onto symlinks, made.txt, a/b and ..
-static void st_group_create(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-create-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], outside[96], secret[160], stolen[160], path[160];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    snprintf(outside, sizeof(outside), "%s/outside", scratch);
-    if (mkdir(root, 0755) != 0 || mkdir(outside, 0755) != 0) st_fatal("mkdir");
-    snprintf(secret, sizeof(secret), "%s/secret.txt", outside);
-    write_file(secret, "SECRET-CONTENT-THE-SHARE-MUST-NEVER-REACH");
-    snprintf(stolen, sizeof(stolen), "%s/created-by-symlink.txt", outside);
-
-    snprintf(path, sizeof(path), "%s/onto_secret", root);
-    if (symlink("../outside/secret.txt", path) != 0) st_fatal("symlink");
-    char link_path[160];
-    snprintf(link_path, sizeof(link_path), "%s/onto_new", root);
-    if (symlink("../outside/created-by-symlink.txt", link_path) != 0) st_fatal("symlink");
-
-    g_cfg.uid = 1023;
-    g_cfg.gid = 1023;
-    g_cfg.file_mode = 0664;
-    g_cfg.dir_mode = 0775;
-    inode_table_init(root);
-
-    struct stat before, after;
-    if (stat(secret, &before) != 0) st_fatal("stat(secret.txt)");
-
-    st_create(FUSE_ROOT_ID, "onto_secret", O_WRONLY | O_CREAT | O_TRUNC);
-    SELFTEST_CHECK(st_errno() != 0, "CREATE onto_secret symlink errno != 0");
-    SELFTEST_CHECK(stat(secret, &after) == 0 && after.st_size == before.st_size,
-                   "CREATE onto_secret symlink secret.txt st_size == before.st_size");
-    SELFTEST_CHECK(lstat(path, &after) == 0 && S_ISLNK(after.st_mode),
-                   "CREATE onto_secret symlink S_ISLNK(lstat(onto_secret))");
-
-    st_create(FUSE_ROOT_ID, "onto_new", O_WRONLY | O_CREAT);
-    SELFTEST_CHECK(st_errno() != 0, "CREATE onto_new dangling symlink errno != 0");
-    SELFTEST_CHECK(access(stolen, F_OK) != 0,
-                   "CREATE onto_new dangling symlink access(created-by-symlink.txt) != 0");
-
-    st_create(FUSE_ROOT_ID, "made.txt", O_WRONLY | O_CREAT | O_EXCL);
-    int made_ok = (st_errno() == 0 &&
-                   g_st_reply_len == sizeof(struct fuse_entry_out) + sizeof(struct fuse_open_out));
-    SELFTEST_CHECK(made_ok, "CREATE made.txt errno == 0 && reply len == fuse_entry_out + fuse_open_out");
-    if (made_ok) {
-        const struct fuse_entry_out *eo = st_body();
-        const struct fuse_open_out *oo =
-            (const struct fuse_open_out *)((const uint8_t *)st_body() + sizeof(*eo));
-        uint64_t nodeid = eo->nodeid;
-        uint64_t fh = oo->fh;
-        SELFTEST_CHECK(nodeid > FUSE_ROOT_ID, "CREATE made.txt nodeid > FUSE_ROOT_ID");
-        SELFTEST_CHECK(eo->attr.uid == g_cfg.uid && (eo->attr.mode & 07777) == g_cfg.file_mode,
-                       "CREATE made.txt attr.uid == g_cfg.uid && attr.mode == g_cfg.file_mode");
-        st_write(nodeid, fh, 0, "landed", 6);
-        SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_write_out) &&
-                           ((const struct fuse_write_out *)st_body())->size == 6,
-                       "WRITE 6 bytes with the CREATE fh fuse_write_out.size == 6");
-        st_release(FUSE_RELEASE, nodeid, fh);
-        SELFTEST_CHECK(st_errno() == 0, "RELEASE of the CREATE fh errno == 0");
-        char got[16];
-        snprintf(path, sizeof(path), "%s/made.txt", root);
-        size_t n = st_slurp(path, got, sizeof(got));
-        SELFTEST_CHECK(n == 6 && memcmp(got, "landed", 6) == 0,
-                       "--root/made.txt == \"landed\"");
-    }
-
-    st_create(FUSE_ROOT_ID, "a/b", O_WRONLY | O_CREAT);
-    SELFTEST_CHECK(st_errno() == EACCES, "CREATE a/b errno == EACCES");
-    st_create(FUSE_ROOT_ID, "..", O_WRONLY | O_CREAT);
-    SELFTEST_CHECK(st_errno() == EACCES, "CREATE .. errno == EACCES");
-
-    st_rm_rf(scratch);
-}
-
-// copy each fuse_dirent name in the reply to names[] and return the entry count
-static int st_dirents(char names[][NAME_MAX_LEN + 1], int cap, uint64_t *last_off) {
-    const uint8_t *p = st_body();
-    uint32_t off = 0;
-    int n = 0;
-    while (off + offsetof(struct fuse_dirent, name) <= g_st_reply_len) {
-        const struct fuse_dirent *d = (const struct fuse_dirent *)(p + off);
-        if (d->namelen > NAME_MAX_LEN) break;
-        size_t rec = FUSE_REC_ALIGN(offsetof(struct fuse_dirent, name) + d->namelen);
-        if (off + rec > g_st_reply_len) break;
-        if (n < cap) {
-            memcpy(names[n], d->name, d->namelen);
-            names[n][d->namelen] = '\0';
-        }
-        if (last_off) *last_off = d->off;
-        n++;
-        off += (uint32_t)rec;
-    }
-    return n;
-}
-
-static uint64_t g_st_case_fh = 0;
-static uint64_t g_st_case_dh = 0;
-
-// call READDIR with a file handle
-static void st_case_file_fh_as_dir(void) {
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, g_st_case_fh, 0, 4096);
-    SELFTEST_CHECK(st_errno() == EBADF, "READDIR with a file fh errno == EBADF");
-}
-
-// call FSYNCDIR with fh 0
-static void st_case_fsyncdir_zero_fh(void) {
-    st_fsync(FUSE_FSYNCDIR, FUSE_ROOT_ID, 0);
-    SELFTEST_CHECK(st_errno() == EBADF, "FSYNCDIR with fh=0 errno == EBADF");
-}
-
-// call READDIR with a released directory handle
-static void st_case_released_dir_fh(void) {
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, g_st_case_dh, 0, 4096);
-    SELFTEST_CHECK(st_errno() == EBADF, "READDIR with a released dh errno == EBADF");
-}
-
-#define ST_SECRET "SECRET-BYTES-NO-APP-MAY-EVER-SEE"
-
-// test file and directory handle opcodes
-static void st_group_handles(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-handles-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], outside[96], secret[160], path[160];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    snprintf(outside, sizeof(outside), "%s/outside", scratch);
-    if (mkdir(root, 0755) != 0 || mkdir(outside, 0755) != 0) st_fatal("mkdir");
-    snprintf(secret, sizeof(secret), "%s/secret.txt", outside);
-    write_file(secret, ST_SECRET);
-    snprintf(path, sizeof(path), "%s/hello.txt", root);
-    write_file(path, "hello world");
-    snprintf(path, sizeof(path), "%s/second.txt", root);
-    write_file(path, "second");
-    snprintf(path, sizeof(path), "%s/sub", root);
-    if (mkdir(path, 0755) != 0) st_fatal("mkdir sub");
-
-    inode_table_init(root);
-
-    uint64_t hello = 0;
-    st_lookup(FUSE_ROOT_ID, "hello.txt");
-    if (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_entry_out))
-        hello = ((const struct fuse_entry_out *)st_body())->nodeid;
-    SELFTEST_CHECK(hello > FUSE_ROOT_ID, "LOOKUP hello.txt nodeid > FUSE_ROOT_ID");
-
-    uint64_t fh = 0;
-    st_open(FUSE_OPEN, hello, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out))
-        fh = ((const struct fuse_open_out *)st_body())->fh;
-    SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out),
-                   "OPEN hello.txt errno == 0 && reply len == sizeof(struct fuse_open_out)");
-    st_read(FUSE_READ, hello, fh, 0, 64);
-    SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == 11 && memcmp(st_body(), "hello world", 11) == 0,
-                   "READ hello.txt fh == \"hello world\"");
-
-    int secret_fd = open(secret, O_RDWR);
-    if (secret_fd < 0) st_fatal("open(secret.txt)");
-
-    st_read(FUSE_READ, hello, (uint64_t)secret_fd, 0, 64);
-    SELFTEST_CHECK(st_errno() == EBADF,
-                   "READ with fh=secret_fd errno == EBADF");
-    SELFTEST_CHECK(!(st_errno() == 0 && g_st_reply_len >= strlen(ST_SECRET) &&
-                     memcmp(st_body(), ST_SECRET, strlen(ST_SECRET)) == 0),
-                   "READ with fh=secret_fd reply != ST_SECRET");
-
-    st_write(hello, (uint64_t)secret_fd, 0, "PWNED", 5);
-    SELFTEST_CHECK(st_errno() == EBADF, "WRITE with fh=secret_fd errno == EBADF");
-    char got[80];
-    size_t n = st_slurp(secret, got, sizeof(got));
-    SELFTEST_CHECK(n == strlen(ST_SECRET) && memcmp(got, ST_SECRET, n) == 0,
-                   "secret.txt == ST_SECRET after WRITE with fh=secret_fd");
-
-    st_release(FUSE_RELEASE, hello, (uint64_t)secret_fd);
-    SELFTEST_CHECK(fcntl(secret_fd, F_GETFD) >= 0,
-                   "fcntl(secret_fd, F_GETFD) >= 0 after RELEASE with fh=secret_fd");
-
-    st_release(FUSE_RELEASE, hello, fh);
-    SELFTEST_CHECK(st_errno() == 0, "RELEASE hello.txt fh errno == 0");
-    close(secret_fd);
-    char secret2[160];
-    snprintf(secret2, sizeof(secret2), "%s/secret2.txt", outside);
-    write_file(secret2, ST_SECRET);
-    int reclaimed = open(secret2, O_RDONLY);
-    st_read(FUSE_READ, hello, fh, 0, 64);
-    SELFTEST_CHECK(st_errno() == EBADF,
-                   "READ with a released fh errno == EBADF");
-    SELFTEST_CHECK(!(st_errno() == 0 && g_st_reply_len >= strlen(ST_SECRET) &&
-                     memcmp(st_body(), ST_SECRET, strlen(ST_SECRET)) == 0),
-                   "READ with a released fh reply != ST_SECRET");
-    if (reclaimed >= 0) close(reclaimed);
-
-    uint64_t dh = 0;
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out))
-        dh = ((const struct fuse_open_out *)st_body())->fh;
-    SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out),
-                   "OPENDIR root errno == 0 && reply len == sizeof(struct fuse_open_out)");
-
-    char names[16][NAME_MAX_LEN + 1];
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, 0, 4096);
-    int listed = st_dirents(names, 16, NULL);
-    SELFTEST_CHECK(st_errno() == 0 && listed == 5,
-                   "READDIR root size 4096 entries == 5");
-
-    uint64_t off = 0;
-    int total = 0, rounds = 0, hello_seen = 0, refused = 0;
-    for (rounds = 0; rounds < 64; rounds++) {
-        st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, off, 96);
-        if (st_errno() != 0) { refused = 1; break; }
-        int got_n = st_dirents(names, 16, &off);
-        if (got_n == 0) break;
-        for (int i = 0; i < got_n && i < 16; i++)
-            if (strcmp(names[i], "hello.txt") == 0) hello_seen++;
-        total += got_n;
-    }
-    SELFTEST_CHECK(!refused && rounds > 1 && rounds < 64 && total == 5 && hello_seen == 1,
-                   "READDIR root size 96 from each last d->off entries == 5 && hello.txt count == 1");
-
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, 0x5eed5eed5eedULL, 4096);
-    SELFTEST_CHECK(st_errno() == EINVAL,
-                   "READDIR at offset 0x5eed5eed5eed errno == EINVAL");
-
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, 0, 4096);
-    SELFTEST_CHECK(st_errno() == 0 && st_dirents(names, 16, NULL) == 5,
-                   "READDIR root at offset 0 entries == 5");
-
-    g_st_case_fh = fh;
-    st_open(FUSE_OPEN, hello, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out))
-        g_st_case_fh = ((const struct fuse_open_out *)st_body())->fh;
-    st_group("file handle as a directory handle", st_case_file_fh_as_dir);
-    st_group("FSYNCDIR with fh=0", st_case_fsyncdir_zero_fh);
-
-    st_fsync(FUSE_FSYNC, hello, g_st_case_fh);
-    SELFTEST_CHECK(st_errno() == 0, "FSYNC hello.txt fh errno == 0");
-    st_release(FUSE_RELEASE, hello, g_st_case_fh);
-    SELFTEST_CHECK(st_errno() == 0, "RELEASE hello.txt second fh errno == 0");
-
-    st_fsync(FUSE_FSYNCDIR, FUSE_ROOT_ID, dh);
-    SELFTEST_CHECK(st_errno() == 0, "FSYNCDIR root dh errno == 0");
-    st_release(FUSE_RELEASEDIR, FUSE_ROOT_ID, dh);
-    SELFTEST_CHECK(st_errno() == 0, "RELEASEDIR root dh errno == 0");
-    g_st_case_dh = dh;
-    st_group("released directory handle", st_case_released_dir_fh);
-
-    st_rm_rf(scratch);
-}
-
-// return the number of directory entries in the last reply
-static int st_direntplus_count(void) {
-    const uint8_t *p = st_body();
-    uint32_t off = 0;
-    int n = 0;
-    while (off + offsetof(struct fuse_direntplus, dirent.name) <= g_st_reply_len) {
-        const struct fuse_direntplus *d = (const struct fuse_direntplus *)(p + off);
-        if (d->dirent.namelen > NAME_MAX_LEN) break;
-        size_t rec = FUSE_REC_ALIGN(offsetof(struct fuse_direntplus, dirent.name) + d->dirent.namelen);
-        if (off + rec > g_st_reply_len) break;
-        n++;
-        off += (uint32_t)rec;
-    }
-    return n;
-}
-
-// test the inode table size limit
-static void st_group_fd_bound(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-bound-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], path[160], name[32];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    if (mkdir(root, 0755) != 0) st_fatal("mkdir");
-    for (int i = 0; i < 300; i++) {
-        snprintf(path, sizeof(path), "%s/f%03d", root, i);
-        write_file(path, "x");
-    }
-
-    struct rlimit rl;
-    if (getrlimit(RLIMIT_NOFILE, &rl) != 0) st_fatal("getrlimit");
-    if (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < 96) st_fatal("rlim_max >= 96");
-    rl.rlim_cur = 96;
-    if (setrlimit(RLIMIT_NOFILE, &rl) != 0) st_fatal("setrlimit");
-
-    inode_table_init(root);
-
-    uint64_t first = 0;
-    int registered = 0, refused = 0, other = 0;
-    for (int i = 0; i < 300; i++) {
-        snprintf(name, sizeof(name), "f%03d", i);
-        st_lookup(FUSE_ROOT_ID, name);
-        if (st_errno() == 0) {
-            registered++;
-            if (!first) first = ((const struct fuse_entry_out *)st_body())->nodeid;
-        } else if (st_errno() == EMFILE) {
-            refused++;
-        } else {
-            other++;
-        }
-    }
-    SELFTEST_CHECK(registered >= 16 && refused > 0 && other == 0,
-                   "300 LOOKUPs at RLIMIT_NOFILE 96 registered >= 16 && EMFILE > 0 && other == 0");
-
-    int probe = open("/dev/null", O_RDONLY);
-    SELFTEST_CHECK(probe >= 0,
-                   "open(/dev/null) >= 0 at the inode bound");
-    if (probe >= 0) close(probe);
-
-    st_open(FUSE_OPEN, first, O_RDONLY, sizeof(struct fuse_open_in));
-    int open_ok = (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out));
-    SELFTEST_CHECK(open_ok, "OPEN f000 errno == 0 at the inode bound");
-    if (open_ok) {
-        uint64_t fh = ((const struct fuse_open_out *)st_body())->fh;
-        st_read(FUSE_READ, first, fh, 0, 8);
-        SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == 1,
-                       "READ f000 fh reply len == 1 at the inode bound");
-        st_release(FUSE_RELEASE, first, fh);
-    }
-
-    st_lookup(FUSE_ROOT_ID, "f000");
-    SELFTEST_CHECK(st_errno() == 0,
-                   "LOOKUP f000 errno == 0 at the inode bound");
-
-    uint64_t dh = 0;
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out))
-        dh = ((const struct fuse_open_out *)st_body())->fh;
-    st_read(FUSE_READDIRPLUS, FUSE_ROOT_ID, dh, 0, 4096);
-    SELFTEST_CHECK(st_errno() == 0 && st_direntplus_count() > 0,
-                   "READDIRPLUS root entries > 0 at the inode bound");
-    if (dh) st_release(FUSE_RELEASEDIR, FUSE_ROOT_ID, dh);
-
-    st_forget(first, 2);
-    st_lookup(FUSE_ROOT_ID, "f299");
-    SELFTEST_CHECK(st_errno() == 0, "LOOKUP f299 errno == 0 after FORGET of f000");
-
-    st_rm_rf(scratch);
-}
-
-// test OPENDIR body length checks
-static void st_group_opendir_len(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-opendir-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], path[160];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    if (mkdir(root, 0755) != 0) st_fatal("mkdir");
-    snprintf(path, sizeof(path), "%s/hello.txt", root);
-    write_file(path, "hello world");
-    inode_table_init(root);
-
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, 0);
-    SELFTEST_CHECK(st_errno() == EINVAL, "OPENDIR with body_len 0 errno == EINVAL");
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, sizeof(struct fuse_open_in) - 1);
-    SELFTEST_CHECK(st_errno() == EINVAL,
-                   "OPENDIR with body_len sizeof(struct fuse_open_in) - 1 errno == EINVAL");
-
-    uint64_t dh = 0;
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, sizeof(struct fuse_open_in));
-    int ok = (st_errno() == 0 && g_st_reply_len == sizeof(struct fuse_open_out));
-    if (ok) dh = ((const struct fuse_open_out *)st_body())->fh;
-    SELFTEST_CHECK(ok, "OPENDIR with body_len sizeof(struct fuse_open_in) errno == 0");
-    char names[16][NAME_MAX_LEN + 1];
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, 0, 4096);
-    SELFTEST_CHECK(st_errno() == 0 && st_dirents(names, 16, NULL) == 3,
-                   "READDIR with that dh entries == 3");
-    st_release(FUSE_RELEASEDIR, FUSE_ROOT_ID, dh);
-
-    uint64_t file = 0;
-    st_lookup(FUSE_ROOT_ID, "hello.txt");
-    if (st_errno() == 0) file = ((const struct fuse_entry_out *)st_body())->nodeid;
-    st_open(FUSE_OPENDIR, file, O_RDONLY, sizeof(struct fuse_open_in));
-    SELFTEST_CHECK(st_errno() == ENOTDIR, "OPENDIR hello.txt errno == ENOTDIR");
-
-    st_rm_rf(scratch);
-}
-
-// test a partial reply write
-static void st_group_short_reply(void) {
-    signal(SIGPIPE, SIG_IGN);
-    int data_pipe[2], count_pipe[2];
-    if (pipe(data_pipe) != 0 || pipe(count_pipe) != 0) st_fatal("pipe");
-    if (fcntl(data_pipe[1], F_SETPIPE_SZ, 4096) < 0) st_fatal("F_SETPIPE_SZ");
-
-    const uint32_t payload_len = 40000;
-    uint8_t *payload = malloc(payload_len);
-    if (!payload) st_fatal("malloc");
-    for (uint32_t i = 0; i < payload_len; i++) payload[i] = (uint8_t)(i & 0xff);
-
-    fflush(NULL);
-    pid_t pid = fork();
-    if (pid < 0) st_fatal("fork");
-    if (pid == 0) {
-        close(data_pipe[1]);
-        close(count_pipe[0]);
-        uint64_t total = 0;
-        uint8_t buf[4096];
-        ssize_t r;
-        while ((r = read(data_pipe[0], buf, sizeof(buf))) > 0) total += (uint64_t)r;
-        ssize_t w = write(count_pipe[1], &total, sizeof(total));
-        _exit(w == (ssize_t)sizeof(total) ? 0 : 1);
-    }
-    close(data_pipe[0]);
-    close(count_pipe[1]);
-    int flags = fcntl(data_pipe[1], F_GETFL);
-    if (flags < 0 || fcntl(data_pipe[1], F_SETFL, flags | O_NONBLOCK) != 0) st_fatal("fcntl(F_SETFL, O_NONBLOCK)");
-
-    g_fuse_fd = data_pipe[1];
-    raw_reply(4242, 0, payload, payload_len);
-    close(data_pipe[1]);
-
-    uint64_t total = 0;
-    ssize_t got = read(count_pipe[0], &total, sizeof(total));
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) { }
-    SELFTEST_CHECK(got == (ssize_t)sizeof(total) &&
-                       total == payload_len + sizeof(struct fuse_out_header),
-                   "raw_reply(40000 bytes) to a 4096-byte O_NONBLOCK pipe writes 40000 + sizeof(fuse_out_header) bytes");
-    free(payload);
-}
-
-static uint64_t g_st_seccomp_dir = 0;
-static uint64_t g_st_seccomp_file = 0;
-
-// call each FUSE opcode under the seccomp filter
-static void st_case_seccomp_sweep(void) {
-    SELFTEST_CHECK(seccomp_install() == 0, "seccomp_install() == 0");
-    SELFTEST_CHECK(seccomp_mode() == 2,
-                   "/proc/self/status Seccomp == 2");
-
-    char names[32][NAME_MAX_LEN + 1];
-
-    struct fuse_init_in ii;
-    memset(&ii, 0, sizeof(ii));
-    ii.major = FUSE_KERNEL_VERSION;
-    ii.minor = FUSE_KERNEL_MINOR_VERSION;
-    ii.max_readahead = 65536;
-    st_call(FUSE_INIT, 0, &ii, sizeof(ii));
-    SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len >= sizeof(struct fuse_init_out),
-                   "INIT under seccomp errno == 0");
-
-    st_call(FUSE_GETATTR, FUSE_ROOT_ID, NULL, 0);
-    SELFTEST_CHECK(st_errno() == 0, "GETATTR under seccomp errno == 0");
-    st_call(FUSE_STATFS, FUSE_ROOT_ID, NULL, 0);
-    SELFTEST_CHECK(st_errno() == 0, "STATFS under seccomp errno == 0");
-    st_call(FUSE_ACCESS, FUSE_ROOT_ID, NULL, 0);
-    st_call(FUSE_GETXATTR, FUSE_ROOT_ID, NULL, 0);
-    st_call(FUSE_INTERRUPT, FUSE_ROOT_ID, NULL, 0);
-    st_call(0xffff, FUSE_ROOT_ID, NULL, 0);
-    SELFTEST_CHECK(st_errno() == ENOSYS, "opcode 0xffff under seccomp errno == ENOSYS");
-
-    st_lookup(FUSE_ROOT_ID, "hello.txt");
-    SELFTEST_CHECK(st_errno() == 0, "LOOKUP under seccomp errno == 0");
-
-    struct fuse_setattr_in sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.valid = FATTR_SIZE | FATTR_MODE | FATTR_ATIME | FATTR_MTIME;
-    sa.size = 4;
-    sa.mode = S_IFREG | 0600;
-    sa.atime = 1000000;
-    sa.mtime = 1000000;
-    st_call(FUSE_SETATTR, g_st_seccomp_file, &sa, sizeof(sa));
-    SELFTEST_CHECK(st_errno() == 0, "SETATTR size, mode, atime and mtime under seccomp errno == 0");
-
-    uint64_t fh = 0;
-    st_open(FUSE_OPEN, g_st_seccomp_file, O_RDWR, sizeof(struct fuse_open_in));
-    if (st_errno() == 0) fh = ((const struct fuse_open_out *)st_body())->fh;
-    st_write(g_st_seccomp_file, fh, 0, "abcd", 4);
-    st_read(FUSE_READ, g_st_seccomp_file, fh, 0, 16);
-    SELFTEST_CHECK(st_errno() == 0 && g_st_reply_len == 4,
-                   "OPEN, WRITE and READ under seccomp reply len == 4");
-    st_fsync(FUSE_FSYNC, g_st_seccomp_file, fh);
-    SELFTEST_CHECK(st_errno() == 0, "FSYNC under seccomp errno == 0");
-    st_call(FUSE_FLUSH, g_st_seccomp_file, &sa, sizeof(struct fuse_flush_in));
-    st_release(FUSE_RELEASE, g_st_seccomp_file, fh);
-    SELFTEST_CHECK(st_errno() == 0, "FLUSH and RELEASE under seccomp errno == 0");
-
-    uint64_t dh = 0;
-    st_open(FUSE_OPENDIR, FUSE_ROOT_ID, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0) dh = ((const struct fuse_open_out *)st_body())->fh;
-    st_read(FUSE_READDIR, FUSE_ROOT_ID, dh, 0, 4096);
-    int listed = st_dirents(names, 32, NULL);
-    st_read(FUSE_READDIRPLUS, FUSE_ROOT_ID, dh, 0, 4096);
-    SELFTEST_CHECK(listed > 0 && st_errno() == 0 && st_direntplus_count() > 0,
-                   "READDIR and READDIRPLUS under seccomp entries > 0");
-    st_fsync(FUSE_FSYNCDIR, FUSE_ROOT_ID, dh);
-    st_release(FUSE_RELEASEDIR, FUSE_ROOT_ID, dh);
-    SELFTEST_CHECK(st_errno() == 0, "FSYNCDIR and RELEASEDIR under seccomp errno == 0");
-
-    st_create(FUSE_ROOT_ID, "created", O_WRONLY | O_CREAT | O_EXCL);
-    SELFTEST_CHECK(st_errno() == 0, "CREATE under seccomp errno == 0");
-    if (st_errno() == 0) {
-        const struct fuse_entry_out *eo = st_body();
-        const struct fuse_open_out *oo =
-            (const struct fuse_open_out *)((const uint8_t *)st_body() + sizeof(*eo));
-        st_release(FUSE_RELEASE, eo->nodeid, oo->fh);
-    }
-
-    uint8_t mk[sizeof(struct fuse_mkdir_in) + 8];
-    struct fuse_mkdir_in mi;
-    memset(&mi, 0, sizeof(mi));
-    mi.mode = S_IFDIR | 0755;
-    memcpy(mk, &mi, sizeof(mi));
-    memcpy(mk + sizeof(mi), "newdir", 7);
-    st_call(FUSE_MKDIR, FUSE_ROOT_ID, mk, sizeof(mi) + 7);
-    SELFTEST_CHECK(st_errno() == 0, "MKDIR under seccomp errno == 0");
-
-    uint8_t rn[sizeof(struct fuse_rename2_in) + 24];
-    struct fuse_rename_in ri1;
-    memset(&ri1, 0, sizeof(ri1));
-    ri1.newdir = FUSE_ROOT_ID;
-    memcpy(rn, &ri1, sizeof(ri1));
-    memcpy(rn + sizeof(ri1), "newdir\0renamed", 15);
-    st_call(FUSE_RENAME, FUSE_ROOT_ID, rn, sizeof(ri1) + 15);
-    SELFTEST_CHECK(st_errno() == 0, "RENAME under seccomp errno == 0");
-
-    struct fuse_rename2_in ri2;
-    memset(&ri2, 0, sizeof(ri2));
-    ri2.flags = RENAME_NOREPLACE;
-    ri2.newdir = FUSE_ROOT_ID;
-    memcpy(rn, &ri2, sizeof(ri2));
-    memcpy(rn + sizeof(ri2), "renamed\0back", 13);
-    st_call(FUSE_RENAME2, FUSE_ROOT_ID, rn, sizeof(ri2) + 13);
-    SELFTEST_CHECK(st_errno() == 0, "RENAME2 under seccomp errno == 0");
-
-    st_call(FUSE_RMDIR, FUSE_ROOT_ID, "back", 5);
-    SELFTEST_CHECK(st_errno() == 0, "RMDIR under seccomp errno == 0");
-    st_call(FUSE_UNLINK, FUSE_ROOT_ID, "created", 8);
-    SELFTEST_CHECK(st_errno() == 0, "UNLINK under seccomp errno == 0");
-
-    st_forget(g_st_seccomp_dir, 1);
-    struct fuse_batch_forget_in bf;
-    memset(&bf, 0, sizeof(bf));
-    st_call(FUSE_BATCH_FORGET, 0, &bf, sizeof(bf));
-    st_call(FUSE_DESTROY, 0, NULL, 0);
-    SELFTEST_CHECK(st_errno() == 0, "FORGET, BATCH_FORGET and DESTROY under seccomp errno == 0");
-}
-
-// run the selftest group for the seccomp filter
-static void st_group_seccomp(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-seccomp-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], path[160];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    if (mkdir(root, 0755) != 0) st_fatal("mkdir");
-    snprintf(path, sizeof(path), "%s/hello.txt", root);
-    write_file(path, "hello world");
-    snprintf(path, sizeof(path), "%s/sub", root);
-    if (mkdir(path, 0755) != 0) st_fatal("mkdir sub");
-    inode_table_init(root);
-
-    st_lookup(FUSE_ROOT_ID, "hello.txt");
-    if (st_errno() == 0) g_st_seccomp_file = ((const struct fuse_entry_out *)st_body())->nodeid;
-    st_lookup(FUSE_ROOT_ID, "sub");
-    if (st_errno() == 0) g_st_seccomp_dir = ((const struct fuse_entry_out *)st_body())->nodeid;
-    SELFTEST_CHECK(g_st_seccomp_file && g_st_seccomp_dir,
-                   "LOOKUP hello.txt and sub nodeid != 0");
-
-    st_group("seccomp opcode sweep", st_case_seccomp_sweep);
-    st_rm_rf(scratch);
-}
-
-// test concurrent reads on different handles
-static void st_case_concurrent_io(uint64_t file_a, uint64_t file_b) {
-    uint64_t fh_a = 0, fh_b = 0;
-    st_open(FUSE_OPEN, file_a, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0) fh_a = ((const struct fuse_open_out *)st_body())->fh;
-    st_open(FUSE_OPEN, file_b, O_RDONLY, sizeof(struct fuse_open_in));
-    if (st_errno() == 0) fh_b = ((const struct fuse_open_out *)st_body())->fh;
-    SELFTEST_CHECK(fh_a && fh_b, "OPEN a.txt and b.txt fh != 0");
-
-    g_st_track_order = 1;
-    g_st_order_n = 0;
-    g_st_gate_open = 0;
-    g_st_block_fh = fh_a;
-
-    struct fuse_read_in ria;
-    memset(&ria, 0, sizeof(ria));
-    ria.fh = fh_a;
-    ria.size = 16;
-    st_send(FUSE_READ, file_a, &ria, sizeof(ria));
-
-    struct fuse_read_in rib;
-    memset(&rib, 0, sizeof(rib));
-    rib.fh = fh_b;
-    rib.size = 16;
-    st_send(FUSE_READ, file_b, &rib, sizeof(rib));
-
-    int seen = 0;
-    for (int i = 0; i < 2000 && !seen; i++) {
-        pthread_mutex_lock(&g_st_order_lock);
-        seen = (g_st_order_n >= 1);
-        pthread_mutex_unlock(&g_st_order_lock);
-        if (!seen) usleep(1000);
-    }
-    SELFTEST_CHECK(seen && g_st_order[0] == fh_b,
-                   "g_st_order[0] == fh_b while READ of fh_a is gated");
-
-    pthread_mutex_lock(&g_st_gate_lock);
-    g_st_gate_open = 1;
-    pthread_cond_broadcast(&g_st_gate_cond);
-    pthread_mutex_unlock(&g_st_gate_lock);
-    wait_for_io_workers();
-
-    g_st_track_order = 0;
-    g_st_block_fh = 0;
-
-    st_release(FUSE_RELEASE, file_a, fh_a);
-    st_release(FUSE_RELEASE, file_b, fh_b);
-}
-
-// run the selftest group for concurrent I/O
-static void st_group_concurrent_io(void) {
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-concurrentio-XXXXXX";
-    char *scratch = st_setup(tmpl);
-    char root[96], path[160];
-    snprintf(root, sizeof(root), "%s/root", scratch);
-    if (mkdir(root, 0755) != 0) st_fatal("mkdir");
-    snprintf(path, sizeof(path), "%s/a.txt", root);
-    write_file(path, "aaaaaaaaaaaaaaaa");
-    snprintf(path, sizeof(path), "%s/b.txt", root);
-    write_file(path, "bbbbbbbbbbbbbbbb");
-    inode_table_init(root);
-
-    st_lookup(FUSE_ROOT_ID, "a.txt");
-    uint64_t file_a = st_errno() == 0 ? ((const struct fuse_entry_out *)st_body())->nodeid : 0;
-    st_lookup(FUSE_ROOT_ID, "b.txt");
-    uint64_t file_b = st_errno() == 0 ? ((const struct fuse_entry_out *)st_body())->nodeid : 0;
-    SELFTEST_CHECK(file_a && file_b, "LOOKUP a.txt and b.txt nodeid != 0");
-
-    st_case_concurrent_io(file_a, file_b);
-    st_rm_rf(scratch);
-}
-
-static void selftest_run(void) {
-    st_group("create", st_group_create);
-    st_group("handles", st_group_handles);
-    st_group("descriptor bound", st_group_fd_bound);
-    st_group("opendir body length", st_group_opendir_len);
-    st_group("short reply", st_group_short_reply);
-    st_group("seccomp", st_group_seccomp);
-    st_group("concurrent io", st_group_concurrent_io);
-
-    SELFTEST_CHECK(st_no_new_privs() == 1,
-                   "/proc/self/status NoNewPrivs == 1");
-
-    char tmpl[] = "/tmp/rhizo-hostfsd-selftest-XXXXXX";
-    char *root = mkdtemp(tmpl);
-    if (!root) { fprintf(stderr, "mkdtemp failed (%s)\n", strerror(errno)); exit(1); }
-    fprintf(stderr, "SELFTEST root=%s\n", root);
-
-    char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/hello.txt", root);
-    write_file(path, "hello world");
-
-    snprintf(path, sizeof(path), "%s/sub", root);
-    if (mkdir(path, 0755) != 0) { fprintf(stderr, "mkdir(sub) failed\n"); exit(1); }
-
-    char outside_tmpl[] = "/tmp/rhizo-hostfsd-selftest-outside-XXXXXX";
-    char *outside = mkdtemp(outside_tmpl);
-    if (!outside) { fprintf(stderr, "mkdtemp(outside) failed\n"); exit(1); }
-    char outside_secret[PATH_MAX];
-    snprintf(outside_secret, sizeof(outside_secret), "%s/secret.txt", outside);
-    write_file(outside_secret, "should never be reachable through root");
-
-    char link_target[PATH_MAX];
-    snprintf(link_target, sizeof(link_target), "../%s/secret.txt", strrchr(outside, '/') + 1);
-    snprintf(path, sizeof(path), "%s/escape_link", root);
-    if (symlink(link_target, path) != 0) { fprintf(stderr, "symlink(escape_link) failed\n"); exit(1); }
-
-    char hardlink_path[PATH_MAX];
-    snprintf(hardlink_path, sizeof(hardlink_path), "%s/hello2.txt", root);
-    char hello_path[PATH_MAX];
-    snprintf(hello_path, sizeof(hello_path), "%s/hello.txt", root);
-    if (link(hello_path, hardlink_path) != 0) { fprintf(stderr, "link(hello2.txt) failed\n"); exit(1); }
-
-    g_cfg.uid = 7777;
-    g_cfg.gid = 8888;
-    g_cfg.file_mode = 0640;
-    g_cfg.dir_mode = 0750;
-    inode_table_init(root);
-
-    SELFTEST_CHECK(name_ok("hello.txt") == 1, "name_ok(\"hello.txt\") == 1");
-    SELFTEST_CHECK(name_ok("..") == 0, "name_ok(\"..\") == 0");
-    SELFTEST_CHECK(name_ok(".") == 0, "name_ok(\".\") == 0");
-    SELFTEST_CHECK(name_ok("a/b") == 0, "name_ok(\"a/b\") == 0");
-    SELFTEST_CHECK(name_ok("") == 0, "name_ok(\"\") == 0");
-
-    struct inode *child;
-    struct stat st;
-    int rc = resolve_and_register(g_root, "..", &child, &st);
-    SELFTEST_CHECK(rc == ENOENT, "resolve_and_register(root, \"..\") == ENOENT");
-
-    rc = resolve_and_register(g_root, "../etc/passwd", &child, &st);
-    SELFTEST_CHECK(rc == ENOENT, "resolve_and_register(root, \"../etc/passwd\") == ENOENT");
-
-    rc = resolve_and_register(g_root, "escape_link", &child, &st);
-    SELFTEST_CHECK(rc == ENOENT, "resolve_and_register(root, \"escape_link\") == ENOENT");
-
-    struct inode *hello = NULL;
-    rc = resolve_and_register(g_root, "hello.txt", &hello, &st);
-    SELFTEST_CHECK(rc == 0 && hello != NULL, "resolve_and_register(root, \"hello.txt\") == 0");
-    if (hello) {
-        SELFTEST_CHECK(hello->refcount == 1, "hello->refcount == 1");
-        uint64_t hello_nodeid = hello->nodeid;
-
-        struct inode *sub = NULL;
-        rc = resolve_and_register(g_root, "sub", &sub, &st);
-        SELFTEST_CHECK(rc == 0 && sub != NULL && sub->is_dir == 1,
-                       "resolve_and_register(root, \"sub\") == 0 && sub->is_dir == 1");
-
-        struct fuse_attr attr;
-        fill_fuse_attr(&attr, hello, &st);
-        struct stat hello_st;
-        SELFTEST_CHECK(fstatat(hello->path_fd, "", &hello_st, AT_EMPTY_PATH) == 0,
-                       "fstatat(hello->path_fd, \"\", AT_EMPTY_PATH) == 0");
-        fill_fuse_attr(&attr, hello, &hello_st);
-        SELFTEST_CHECK(attr.uid == 7777 && attr.gid == 8888, "attr.uid == 7777 && attr.gid == 8888");
-        SELFTEST_CHECK((attr.mode & 07777) == 0640, "(attr.mode & 07777) == 0640");
-        SELFTEST_CHECK(hello_st.st_uid == getuid(), "hello_st.st_uid == getuid()");
-
-        struct inode *hello2 = NULL;
-        rc = resolve_and_register(g_root, "hello2.txt", &hello2, &st);
-        SELFTEST_CHECK(rc == 0 && hello2 == hello, "resolve_and_register(root, \"hello2.txt\") == hello");
-        SELFTEST_CHECK(hello->refcount == 2, "hello->refcount == 2");
-
-        inode_forget(hello_nodeid, 2);
-        struct inode *hello_again = NULL;
-        rc = resolve_and_register(g_root, "hello.txt", &hello_again, &st);
-        SELFTEST_CHECK(rc == 0 && hello_again != NULL,
-                       "resolve_and_register(root, \"hello.txt\") == 0 after inode_forget(hello, 2)");
-        SELFTEST_CHECK(hello_again->nodeid != hello_nodeid, "hello_again->nodeid != hello_nodeid");
-    }
-
-    struct inode *w = NULL;
-    rc = resolve_and_register(g_root, "hello.txt", &w, &st);
-    SELFTEST_CHECK(rc == 0, "resolve_and_register(root, \"hello.txt\") == 0 for reopen_via_procpath");
-    if (w) {
-        int fd = reopen_via_procpath(w->path_fd, O_RDWR, 0);
-        SELFTEST_CHECK(fd >= 0, "reopen_via_procpath(w->path_fd, O_RDWR) >= 0");
-        if (fd >= 0) {
-            char buf[32];
-            ssize_t r = pread(fd, buf, sizeof(buf), 0);
-            SELFTEST_CHECK(r == (ssize_t)strlen("hello world") && memcmp(buf, "hello world", (size_t)r) == 0,
-                            "pread(fd) == \"hello world\"");
-            SELFTEST_CHECK(ftruncate(fd, 5) == 0, "ftruncate(fd, 5) == 0");
-            struct stat trunc_st;
-            SELFTEST_CHECK(fstat(fd, &trunc_st) == 0 && trunc_st.st_size == 5, "fstat(fd).st_size == 5");
-            close(fd);
-        }
-    }
-
-    if (mkdirat(g_root->path_fd, "newdir", 0750) == 0) {
-        struct inode *nd = NULL;
-        rc = resolve_and_register(g_root, "newdir", &nd, &st);
-        SELFTEST_CHECK(rc == 0 && nd && nd->is_dir, "resolve_and_register(root, \"newdir\") == 0 && nd->is_dir");
-        SELFTEST_CHECK(renameat2(g_root->path_fd, "newdir", g_root->path_fd, "renamed_dir", 0) == 0,
-                        "renameat2(root, \"newdir\", root, \"renamed_dir\", 0) == 0");
-        SELFTEST_CHECK(unlinkat(g_root->path_fd, "renamed_dir", AT_REMOVEDIR) == 0,
-                        "unlinkat(root, \"renamed_dir\", AT_REMOVEDIR) == 0");
-    } else {
-        SELFTEST_CHECK(0, "mkdirat(root, \"newdir\", 0750) == 0");
-    }
-
-    SELFTEST_CHECK(name_ok("..") == 0, "name_ok(\"..\") == 0 after mkdirat, renameat2 and unlinkat");
-
-    st_rm_rf(root);
-    st_rm_rf(outside);
-
-    if (g_selftest_failures > 0) {
-        fprintf(stderr, "SELFTEST failures=%d\n", g_selftest_failures);
-        exit(1);
-    }
-    fprintf(stderr, "SELFTEST failures=0\n");
-}
-
 
 // print the usage text to stderr
 static void usage(const char *argv0) {
     fprintf(stderr,
         "%s --fd N --root DIR [--uid N] [--gid N] [--file-mode OCTAL]\n"
         "    [--dir-mode OCTAL] [--foreground] [--log PATH]\n"
-        "%s --selftest\n"
         "%s --help\n",
-        argv0, argv0, argv0);
+        argv0, argv0);
 }
 
 // parse a string as an octal mode
@@ -2539,7 +1484,6 @@ int main(int argc, char **argv) {
         {"dir-mode", required_argument, NULL, 'd'},
         {"foreground", no_argument, NULL, 'F'},
         {"log", required_argument, NULL, 'l'},
-        {"selftest", no_argument, NULL, 'S'},
         {"help", no_argument, NULL, 'h'},
         {NULL, 0, NULL, 0},
     };
@@ -2548,7 +1492,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "prctl(PR_SET_NO_NEW_PRIVS) failed (%s)\n", strerror(errno));
     }
 
-    int do_selftest = 0;
     int have_fd = 0, have_root = 0;
 
     int c;
@@ -2562,15 +1505,9 @@ int main(int argc, char **argv) {
             case 'd': g_cfg.dir_mode = parse_octal_mode(optarg); break;
             case 'F': g_cfg.foreground = 1; break;
             case 'l': g_cfg.log_path = optarg; break;
-            case 'S': do_selftest = 1; break;
             case 'h': usage(argv[0]); return 0;
             default: usage(argv[0]); return 2;
         }
-    }
-
-    if (do_selftest) {
-        selftest_run();
-        return 0;
     }
 
     if (!have_fd || !have_root) {

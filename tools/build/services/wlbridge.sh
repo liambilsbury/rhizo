@@ -1,5 +1,6 @@
 #!/bin/bash
 # var/share/rhizo-wlbridge RHIZO_INPUT_CACHE=
+# usage: wlbridge.sh [--arch aarch64 | OUT [SOURCE]]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 SRC="./src/services/deskbridge/wlbridge.c"
@@ -14,7 +15,7 @@ if [[ "${1:-}" == --arch && "${2:-}" == aarch64 ]]; then
   export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig
   export PKG_CONFIG_SYSROOT_DIR=/
 elif [[ -n "${1:-}" ]]; then
-  OUT="$1"
+  OUT="$1" SRC="${2:-$SRC}"
 fi
 CACHE="${RHIZO_INPUT_CACHE:-$HOME/.cache/rhizo/inputs}"
 WLPROTOCOLS_TAR="$CACHE/wlprotocols/wayland-protocols-1.45.tar.xz"

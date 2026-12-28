@@ -11,7 +11,7 @@ from sandbox import guest_files
 from sandbox import selinux_policy
 from sandbox import sensors
 from sandbox.core import (NETBPFLOAD_PRELOAD_PATH, NETBPFLOAD_PRELOAD_STAGE,
-    RHIZO_ADB_ROOT, RHIZO_SF_ACQUIRED_BUFFERS, RUN_ROOT, SANDBOX_ID, SYSTEM_ADB_KEYS,
+    RHIZO_ADB_ROOT, RUN_ROOT, SANDBOX_ID, SYSTEM_ADB_KEYS,
     beside, input_phys_prefix, kmsg, phase)
 
 DESKTOP_DPI = 160
@@ -164,13 +164,8 @@ def _stage_framework_rc():
     elif _policy_for_density.scope("rhizo.profile") == "desktop":
         _sf_density = DESKTOP_DPI
     density_line = "    setprop ro.sf.lcd_density %d\n" % _sf_density
-    gl_preload = os.environ.get("RHIZO_DISABLE_GL_PRELOAD", "true")
-    if gl_preload not in ("true", "false"):
-        gl_preload = "true"
-    gl_preload_line = "    setprop ro.zygote.disable_gl_preload %s\n" % gl_preload
     use_memfd_line = ("    setprop sys.use_memfd true\n"
                       if selinux_policy.platform_opens_ashmem([f"{core.GSI}/etc/selinux/plat_sepolicy.cil"]) else "")
-    init_loglevel_line = "    loglevel 7\n" if os.environ.get("RHIZO_INIT_LOGLEVEL") == "7" else ""
     hwui_hint_manager_line = ("    setprop debug.hwui.use_hint_manager true\n"
                                if _policy_for_density.allows("rt.budgets") else "")
     sf_adpf_hint_line = ("    setprop debug.sf.enable_adpf_cpu_hint true\n"
@@ -179,15 +174,11 @@ def _stage_framework_rc():
                             if core.software_rendering() else "")
     open(f"{RUN_ROOT}/system_ext_upper/etc/init/rhizo-props.rc","w").write(guest_files.render(
                 guest_files.read("init/props.rc"),
-                whole={"density_line": density_line, "gl_preload_line": gl_preload_line,
-                       "init_loglevel_line": init_loglevel_line, "use_memfd_line": use_memfd_line,
+                whole={"density_line": density_line,
+                       "use_memfd_line": use_memfd_line,
                        "hwui_hint_manager_line": hwui_hint_manager_line,
                        "sf_adpf_hint_line": sf_adpf_hint_line,
-                       "avoid_gfx_accel_line": avoid_gfx_accel_line,
-                       "sf_acquired_buffers": (
-                           f"    setprop ro.surface_flinger.min_acquired_buffers {RHIZO_SF_ACQUIRED_BUFFERS}\n"
-                           f"    setprop ro.surface_flinger.max_acquired_buffers {RHIZO_SF_ACQUIRED_BUFFERS}\n"
-                           if RHIZO_SF_ACQUIRED_BUFFERS not in ("", "0") else "")},
+                       "avoid_gfx_accel_line": avoid_gfx_accel_line},
                 comment_prefix="#"))
     open(f"{RUN_ROOT}/system_ext_upper/etc/init/rhizo-class-start.rc","w").write(
         "on init\n"
@@ -345,12 +336,8 @@ def stage_hals():
                     guest_files.read("init/composer.rc"),
                     whole={"early_init_restorecon": core.early_init_restorecon("/vendor/bin/hw/rhizo-composer"),
                            "no_resize": "    setenv RHIZO_NO_RESIZE 1\n" if os.environ.get("RHIZO_NO_RESIZE") else "",
-                           "composer_verbose": "    setenv RHIZO_COMPOSER_VERBOSE 1\n" if os.environ.get("RHIZO_COMPOSER_VERBOSE") else "",
-                           "composer_unreliable_fences": "    setenv RHIZO_COMPOSER_UNRELIABLE_FENCES 1\n" if os.environ.get("RHIZO_COMPOSER_UNRELIABLE_FENCES") else "",
-                           "composer_pacing": f"    setenv RHIZO_COMPOSER_PACING {os.environ['RHIZO_COMPOSER_PACING']}\n" if os.environ.get("RHIZO_COMPOSER_PACING") else "",
                            "composer_debug": "    setenv RHIZO_COMPOSER_DEBUG 1\n" if os.environ.get("RHIZO_COMPOSER_DEBUG") else "",
                            "resize_trace": "    setenv RHIZO_RESIZE_TRACE 1\n" if os.environ.get("RHIZO_RESIZE_TRACE") == "1" else "",
-                           "composer_vsync_min_gap": f"    setenv RHIZO_COMPOSER_VSYNC_MIN_GAP {os.environ['RHIZO_COMPOSER_VSYNC_MIN_GAP']}\n" if os.environ.get("RHIZO_COMPOSER_VSYNC_MIN_GAP") else "",
                            "composer_device": f"    setenv RHIZO_COMPOSER_DEVICE {os.environ['RHIZO_COMPOSER_DEVICE']}\n" if os.environ.get("RHIZO_COMPOSER_DEVICE") else "",
                            "display_pool_idle_s": f"    setenv RHIZO_DISPLAY_POOL_IDLE_S {os.environ['RHIZO_DISPLAY_POOL_IDLE_S']}\n" if os.environ.get("RHIZO_DISPLAY_POOL_IDLE_S") else "",
                            "display_geometry": f"    setenv RHIZO_DISPLAY_GEOMETRY {_server_policy.scope('server.display')}\n" if _is_server

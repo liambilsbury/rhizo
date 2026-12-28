@@ -122,7 +122,6 @@ class VaEncoderBase : public EncoderCore {
   bool frame_rc_ = false;
   FrameRateController rc_;
   bool rc_lock_logged_ = false;
-  bool rc_trace_ = false;
   int qp_ = 26;
 
   VABufferID coded_[kPipelineDepth] = {VA_INVALID_ID, VA_INVALID_ID};

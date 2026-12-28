@@ -23,10 +23,9 @@ final class Suggestions {
 
     // remove suggestions not in want, then add the missing ones
     static int reconcile(WifiManager wifi, List<String> want, String current, boolean connected,
-            boolean debug, String what) {
+            String what) {
         Set<String> present = new HashSet<>();
         List<WifiNetworkSuggestion> drop = new ArrayList<>();
-        List<String> dropHex = new ArrayList<>();
         for (WifiNetworkSuggestion s : wifi.getNetworkSuggestions()) {
             WifiSsid ssid = s.getWifiSsid();
             String hex = ssid == null ? null : Kept.hex(ssid.getBytes());
@@ -34,33 +33,28 @@ final class Suggestions {
                 present.add(hex);
             } else {
                 drop.add(s);
-                dropHex.add(hex);
             }
         }
         if (!drop.isEmpty()) {
             int status = wifi.removeNetworkSuggestions(drop,
                     WifiManager.ACTION_REMOVE_SUGGESTION_DISCONNECT);
-            Log.i(Mirror.TAG, what + " remove n=" + drop.size() + " status=" + status
-                    + (debug ? " ssid_hex=" + dropHex : ""));
+            Log.i(Mirror.TAG, what + " remove n=" + drop.size() + " status=" + status);
             if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS
                     && status != WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_REMOVE_INVALID) {
                 return status;
             }
         }
         List<WifiNetworkSuggestion> add = new ArrayList<>();
-        List<String> addHex = new ArrayList<>();
         for (String hex : want) {
             if (!present.contains(hex)) {
                 add.add(build(hex));
-                addHex.add(hex);
             }
         }
         if (add.isEmpty()) {
             return WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS;
         }
         int status = wifi.addNetworkSuggestions(add);
-        Log.i(Mirror.TAG, what + " add n=" + add.size() + " status=" + status
-                + (debug ? " ssid_hex=" + addHex : ""));
+        Log.i(Mirror.TAG, what + " add n=" + add.size() + " status=" + status);
         return status;
     }
 }

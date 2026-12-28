@@ -21,7 +21,6 @@ case "$TIMEOUT_S" in ''|*[!0-9]*) TIMEOUT_S=900 ;; esac
 [ "$TIMEOUT_S" -le 3600 ] || TIMEOUT_S=3600
 BOOT_WAIT_S=$((TIMEOUT_S - TRIES * 33 - 15))
 [ "$BOOT_WAIT_S" -ge 60 ] || BOOT_WAIT_S=60
-DEBUG="${RHIZO_WIFI_MIRROR_DEBUG:-0}"
 
 _here=$(dirname "$(readlink -f "$0")")
 PROBE_CLIENT=""
@@ -78,24 +77,19 @@ wait_boot() {
 # broadcast the SSID to com.rhizo.network/.Mirror for at most $TRIES attempts
 push() {
   _pseq=$1 _phex=$2
-  _extra="" _shown=""
-  if [ "$DEBUG" = 1 ]; then
-    _extra=" --ez debug true"
-    _shown=" ssid_hex=$_phex"
-  fi
   _try=1
   while [ "$_try" -le "$TRIES" ]; do
     _rc=0
-    _out=$(probe 30 "am broadcast --receiver-foreground --include-stopped-packages -n com.rhizo.network/.Mirror --es ssid_hex $_phex$_extra" 2>&1) || _rc=$?
+    _out=$(probe 30 "am broadcast --receiver-foreground --include-stopped-packages -n com.rhizo.network/.Mirror --es ssid_hex $_phex" 2>&1) || _rc=$?
     _line=$(printf '%s\n' "$_out" | grep -m1 '^Broadcast completed: result=' || true)
     _result=$(printf '%s\n' "$_line" | sed -n 's/^Broadcast completed: result=\(-\{0,1\}[0-9]*\).*/\1/p')
     _data=$(printf '%s\n' "$_line" | sed -n 's/.*, data="\([^"]*\)".*/\1/p')
     case "$_result" in
       -1)
-        log "push seq=$_pseq attempt=$_try/$TRIES result=applied ($_data)$_shown"
+        log "push seq=$_pseq attempt=$_try/$TRIES result=applied ($_data)"
         return 0 ;;
       1|2)
-        log "push seq=$_pseq attempt=$_try/$TRIES result=refused code=$_result ($_data)$_shown"
+        log "push seq=$_pseq attempt=$_try/$TRIES result=refused code=$_result ($_data)"
         return 1 ;;
       "")
         _reason=$(printf '%s\n' "$_out" | grep -m1 -o 'RHIZO_PROBE_[A-Z_]*' || true)
