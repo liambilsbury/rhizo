@@ -53,7 +53,9 @@ rhizo start
 Android 16 is the default. Android 17 is recommended for the newer security patches (2026-06-05, compared with 2025-12-05). To switch to Android 17:
 
 ```bash
+rhizo stop
 sudo rhizo gsi update --release a17
+rhizo start
 ```
 
 Android 15 is not officially supported, as it uses Google's GSI (which is licensed by Google for app testing only).

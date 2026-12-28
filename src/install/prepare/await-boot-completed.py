@@ -10,6 +10,7 @@ import time
 
 ANCHOR_TEXT = "RHIZO_MARKER launch_start sandbox=%d"
 DONE_TEXT = "RHIZO_MARKER sys.boot_completed=1 sandbox=%d"
+TRIAL_ANCHOR = re.compile(rb"RHIZO_MARKER gsi_update_try(?:_this_boot)?=")
 LEGACY_ANCHOR = re.compile(rb"RHIZO_MARKER launch_start(?! sandbox=)")
 LEGACY_DONE = re.compile(rb"RHIZO_MARKER sys\.boot_completed=1(?! sandbox=)")
 
@@ -19,7 +20,7 @@ def markers(instance):
     anchor = re.compile(re.escape((ANCHOR_TEXT % instance).encode()) + rb"(?![0-9])")
     done = re.compile(re.escape((DONE_TEXT % instance).encode()) + rb"(?![0-9])")
     if instance == 0:
-        return ([anchor, LEGACY_ANCHOR], [done, LEGACY_DONE])
+        return ([anchor, TRIAL_ANCHOR, LEGACY_ANCHOR], [done, LEGACY_DONE])
     return ([anchor], [done])
 
 

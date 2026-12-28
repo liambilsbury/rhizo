@@ -25,6 +25,7 @@ GSI_ROOT="${RHIZO_GSI_ROOT:-/srv/rhizo}"
 FETCH_SH="${RHIZO_FETCH_GSI:-$HERE/../prepare/fetch-gsi.sh}"
 FETCH_APP="${RHIZO_FETCH_APP:-$HERE/../apps/fetch-app.sh}"
 GAPPS_ENABLED="$STATE_DIR/gapps/enabled"
+KMSG="${RHIZO_KMSG:-/dev/kmsg}"
 AWAIT_PY="${RHIZO_AWAIT_BOOT:-$HERE/../prepare/await-boot-completed.py}"
 E2FSCK="${RHIZO_E2FSCK:-e2fsck}"
 BOOT_ID_FILE="${RHIZO_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
@@ -377,7 +378,7 @@ cmd_begin_boot() {
   [[ -n "$boot" ]] || failstop "boot-id" "failed to read $BOOT_ID_FILE"
   if [[ "$(state_get trial_boot || true)" == "$boot" ]]; then
     write_launch_env "$trial" "$TRIAL_IMG" change
-    log "RHIZO_MARKER gsi_update_try_this_boot=$trial left=$tries"
+    mark_try "gsi_update_try_this_boot=$trial left=$tries"
     final_line
     return 0
   fi
@@ -444,8 +445,14 @@ cmd_begin_boot() {
   [[ -n "$prev" ]] && fields+=("previous_release=$prev")
   state_write "${fields[@]}"
   write_launch_env "$trial" "$TRIAL_IMG" change
-  log "RHIZO_MARKER gsi_update_try=$trial left=$left"
+  mark_try "gsi_update_try=$trial left=$left"
   final_line
+}
+
+# log a trial start and write it to kmsg for await-boot-completed.py
+mark_try() {
+  log "RHIZO_MARKER $1"
+  { echo "RHIZO_MARKER $1" > "$KMSG"; } 2>/dev/null || log "failed to write $KMSG"
 }
 
 # return whether trial_boot matches the boot_id for trial $1
