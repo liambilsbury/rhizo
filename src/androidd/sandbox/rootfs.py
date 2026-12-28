@@ -116,7 +116,7 @@ def _drop_host_battery(path, log=kmsg):
 
 
 def settle_host_battery(path, result, log=kmsg):
-    """return True for a labelled host-battery and unlink an unlabelled host-battery"""
+    """return True for a labeled host-battery and unlink an unlabeled host-battery"""
     if path is None or result == "ok":
         return True
     log(f"RHIZO_MARKER battery_relay=failed reason=label:{result}")
@@ -1360,7 +1360,7 @@ def _mknodat_fresh(stage_fd, name, dev, ops):
 
 
 def _drop_staged(final_fd, stage_fd, name, ino, at, ops):
-    """unlink the staged name and the final name with inode ino after a failed publish and return the unlink failures"""
+    """unlink the staged and final names of inode ino and return the failures"""
     left = ""
     names = ([(stage_fd, "staged")] if at in ("staged", "linked") else []) + \
             ([(final_fd, "final")] if at == "linked" else [])
@@ -1401,7 +1401,7 @@ def _replace_same_device(final_fd, name, node, dev, node_fd, log, ops, fd_ops):
 
 
 def _make_staged_node(fence, node, kind, dev, st, log, ops, labels, fd_ops):
-    """mknod the node in the staging directory, set the label and owner and link the node at the final name"""
+    """mknod, label and chown the staged node and link it at the final name"""
     stage = fence.stage if fence is not None else None
     reason = "none" if stage is None else _stage_intact(stage, kind, ops)
     if reason:

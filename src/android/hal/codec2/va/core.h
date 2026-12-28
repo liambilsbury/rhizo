@@ -28,7 +28,7 @@ struct Rect {
   uint32_t height;
 };
 
-// colour code points
+// color code points
 struct ColorInfo {
   uint32_t primaries = 2;
   uint32_t transfer = 2;

@@ -209,7 +209,7 @@ class DecodeSession final : public DecoderHost {
   // skip the pending tags
   void Reset();
 
-  // convert a frame to an RGBA dmabuf in the declared colour
+  // convert a frame to an RGBA dmabuf in the declared color
   Status ToRgba(const Frame& frame, const DmabufImage& dst, const ColorInfo& color);
   // convert a frame to an RGBA, RGBX, BGRA or BGRX surface
   Status ToRgbaSurface(const Frame& frame, VASurfaceID surface, uint32_t va_fourcc, uint32_t width, uint32_t height,

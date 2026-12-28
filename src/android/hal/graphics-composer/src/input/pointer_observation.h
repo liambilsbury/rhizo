@@ -15,7 +15,7 @@ inline int32_t ReconcileObservedAxis(bool haveModel, int32_t model, int32_t orig
   return model;
 }
 
-// Android 15 gives the base gain to a move after VelocityTracker's 40ms stop time or below the flat curve segment
+// Android 15 applies the base gain after a 40ms stop or below the flat curve segment
 constexpr int64_t kVelocityResetNs = 45LL * 1000000LL;
 constexpr int64_t kFlatCountsPerSecond = 640;
 

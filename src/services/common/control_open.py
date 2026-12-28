@@ -71,7 +71,7 @@ def check_regular(st, uid):
 
 
 def open_checked(host_data, path, flags, check, uid):
-    """open path if check passes on the O_PATH probe and the opened fd, and probe and fd st_dev and st_ino match"""
+    """open path if check passes on the O_PATH probe and the opened fd of the same inode"""
     probe = open_beneath(host_data, path, os.O_PATH)
     try:
         first = os.fstat(probe)

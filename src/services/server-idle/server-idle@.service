@@ -7,7 +7,7 @@ PartOf=androidd@%i.service
 Type=exec
 EnvironmentFile=-/etc/rhizo/instances/%i.env
 Environment=RHIZO_SANDBOX_ID=%i
-# rhizo-template-allowlist: ExecStart -- a script and interpreter, execed identically by all of the instances; RHIZO_SANDBOX_ID (below) is what makes each instance's run distinct
+# script shared by all instances
 ExecStart=/usr/bin/python3 /usr/lib/rhizo/server-idle/server-idle.py
 Environment=PYTHONPATH=/usr/lib/rhizo
 Restart=no

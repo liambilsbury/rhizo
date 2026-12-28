@@ -16,7 +16,7 @@ constexpr uint32_t kAllSlots = (1u << vp9::kNumRefFrames) - 1;
 
 uint32_t Align8(uint32_t v) { return (v + 7) & ~7u; }
 
-// map a VP9 color space to colour code points
+// map a VP9 color space to color code points
 ColorInfo MapColor(const vp9::ColorConfig& c) {
   ColorInfo out;
   out.full_range = c.color_range;

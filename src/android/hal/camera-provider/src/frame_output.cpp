@@ -220,14 +220,14 @@ I420View StepDown(const I420View& src, Rect* crop, int32_t dstWidth, int32_t dst
   return view;
 }
 
-// centre-crop and scale a frame into a YUV buffer
+// center-crop and scale a frame into a YUV buffer
 void FillYuv(const I420View& frame, const YuvDest& dst, Scratch& s) {
   Rect crop = CenterCropFor(frame.width, frame.height, dst.width, dst.height);
   I420View view = StepDown(frame, &crop, dst.width, dst.height, s);
   ScaleI420(view, crop, dst);
 }
 
-// centre-crop and scale a frame into an RGBA buffer
+// center-crop and scale a frame into an RGBA buffer
 void FillRgba(const I420View& frame, uint8_t* rgba, int32_t rowStrideBytes, int32_t width, int32_t height,
               Scratch& s) {
   Rect crop = CenterCropFor(frame.width, frame.height, width, height);

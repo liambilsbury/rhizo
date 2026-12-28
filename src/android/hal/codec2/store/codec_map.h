@@ -34,22 +34,22 @@ uint32_t SizeAlignmentOf(c2va::Codec codec);
 // return the resource id of a component's kind and codec
 uint32_t ResourceIdOf(const c2va::ComponentCaps& caps);
 
-// map colour code points to Codec2 colour aspects
+// map color code points to Codec2 color aspects
 void ColorAspectsOf(const c2va::ColorInfo& iso, C2Color::range_t* range, C2Color::primaries_t* primaries,
                     C2Color::transfer_t* transfer, C2Color::matrix_t* matrix);
-// map Codec2 colour aspects to colour code points
+// map Codec2 color aspects to color code points
 c2va::ColorInfo IsoColorOf(C2Color::range_t range, C2Color::primaries_t primaries, C2Color::transfer_t transfer,
                            C2Color::matrix_t matrix);
-// fill unspecified colour aspects by picture size
+// fill unspecified color aspects by picture size
 c2va::ColorInfo SurfaceColorOf(const C2StreamColorAspectsInfo::output& declared, uint32_t width, uint32_t height);
 
-// return true when container colour aspects override coded colour aspects
+// return true when container color aspects override coded color aspects
 bool ContainerAspectsFirst(c2va::Codec codec);
-// merge container and coded colour aspects field by field
+// merge container and coded color aspects field by field
 C2ColorAspectsStruct MergeColorAspects(const C2ColorAspectsStruct& container, const C2ColorAspectsStruct& coded,
                                        bool container_first);
 
-// log of the app's default colour aspects by input index
+// log of the app's default color aspects by input index
 class DefaultAspectsLog {
  public:
   // record the default that takes effect at index

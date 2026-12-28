@@ -71,7 +71,7 @@ selftest() {
   echo "ok gsi-source.sh --selftest"
 }
 
-# print the paths inside an apex, extracting an erofs payload deapexer cannot list
+# print the paths inside an apex, extracting an erofs payload
 apex_paths() {
   local a="$1" d rc=0
   "$BIN/deapexer" --debugfs_path "$BIN/debugfs" --fsckerofs_path "$BIN/fsck.erofs" list "$a" 2>/dev/null && return 0

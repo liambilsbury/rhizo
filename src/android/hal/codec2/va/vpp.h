@@ -60,7 +60,7 @@ struct VppColor {
   uint8_t primaries = 2;
   uint8_t transfer = 2;
 };
-// fill a pipeline buffer's colour fields from color
+// fill a pipeline buffer's color fields from color
 void FillVppColor(const VppColor& color, VAProcPipelineParameterBuffer* p);
 uint8_t VppMatrixCode(Matrix m);
 

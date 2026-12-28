@@ -68,7 +68,7 @@ bool parseInt(const std::string& tok, int64_t lo, int64_t hi, int32_t* out) {
   return true;
 }
 
-// return true for a normalised path strictly under root
+// return true for a normalized path strictly under root
 bool underRoot(const std::string& path, const std::string& root) {
   if (root.empty() || path.size() <= root.size() || path.compare(0, root.size(), root) != 0) return false;
   if (path.back() == '/') return false;

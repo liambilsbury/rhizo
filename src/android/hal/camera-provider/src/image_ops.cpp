@@ -330,13 +330,13 @@ void Fdct(const DctBasis& b, const float* in, float* out) {
   }
 }
 
-// a zigzag quantisation table with natural-order reciprocals
+// a zigzag quantization table with natural-order reciprocals
 struct Quant {
   uint8_t zigzag[64];
   float recip[64];
 };
 
-// scale a quantisation table by the IJG quality formula
+// scale a quantization table by the IJG quality formula
 void MakeQuant(const uint8_t* base, int quality, Quant* q) {
   const int scale = quality < 50 ? 5000 / quality : 200 - 2 * quality;
   uint8_t natural[64];
@@ -348,7 +348,7 @@ void MakeQuant(const uint8_t* base, int quality, Quant* q) {
   for (int k = 0; k < 64; ++k) q->zigzag[k] = natural[kZigZag.natural[k]];
 }
 
-// quantise coefficients into zigzag order within baseline ranges
+// quantize coefficients into zigzag order within baseline ranges
 void Quantize(const float* coef, const Quant& q, int16_t* zz) {
   int32_t nat[64];
   for (int k = 0; k < 64; ++k) {
@@ -518,7 +518,7 @@ void WriteHeaders(Out& o, int32_t w, int32_t h, const Quant& luma, const Quant& 
 
 }
 
-// return the largest centred even crop of dst's aspect ratio
+// return the largest centered even crop of dst's aspect ratio
 Rect CenterCropFor(int32_t src_width, int32_t src_height, int32_t dst_width, int32_t dst_height) {
   if (src_width <= 0 || src_height <= 0) return {0, 0, Max(src_width, 0), Max(src_height, 0)};
   if (dst_width <= 0 || dst_height <= 0) return {0, 0, src_width, src_height};
@@ -558,7 +558,7 @@ void ScaleI420(const I420View& src, const Rect& crop, const YuvDest& dst) {
     FillPlane(dst.cr.data, dst.cr.row_stride, dst.cr.pixel_stride, dcw, dch, 128);
     return;
   }
-  // JFIF sites chroma centred between the luma pair
+  // JFIF sites chroma centered between the luma pair
   int32_t cx_lo, cx_hi, cy_lo, cy_hi;
   ChromaSpan(win.left, win.width, pw, &cx_lo, &cx_hi);
   ChromaSpan(win.top, win.height, ph, &cy_lo, &cy_hi);

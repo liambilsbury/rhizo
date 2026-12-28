@@ -1674,7 +1674,7 @@ def route_supervisor_log(log_path, log):
         log(f"RHIZO_MARKER supervisor_log=unusable path={log_path} err={e!r}")
         return []
     for pump in pumps:
-        # cgroup-clear-exempt: SUPERVISOR_CGROUP has no controllers
+        # SUPERVISOR_CGROUP has no controllers
         if not ensure_supervisor_cgroup(log) or not join_cgroup(SUPERVISOR_CGROUP, pump, log):
             log(f"failed to move supervisor log pump {pump} into {SUPERVISOR_CGROUP}")
     return pumps
@@ -1685,7 +1685,7 @@ def park_supervisor_in_host_cgroup(log):
     if not os.path.isdir(SUPERVISOR_CGROUP):
         log(f"{SUPERVISOR_CGROUP} does not exist")
         return False
-    # cgroup-clear-exempt: SUPERVISOR_CGROUP has no controllers
+    # SUPERVISOR_CGROUP has no controllers
     if not join_cgroup(SUPERVISOR_CGROUP, os.getpid(), log):
         log(f"failed to move the supervisor into {SUPERVISOR_CGROUP}")
         return False
@@ -1709,7 +1709,7 @@ def join_instance_init_cgroup(instance_id, pid, log, root_file=None,
     if not os.path.isdir(target):
         log(f"{target} is not a directory")
         return False
-    # cgroup-clear-exempt: target is an init leaf under a cleared root
+    # target is an init leaf under a cleared root
     return join_cgroup(target, pid, log)
 
 
@@ -6650,7 +6650,7 @@ def run_sandbox(entry):
         if not _CGROUP_ROOT:
             kmsg("_CGROUP_ROOT is unset")
             exit_g_refused("cgroup-root-unset", _verdict_dir)
-        # cgroup-clear-exempt: prepare_host_and_data() cleared this root
+        # prepare_host_and_data() cleared this root
         if not join_cgroup(_CGROUP_ROOT, os.getpid(), kmsg):
             kmsg(f"failed to move g into {_CGROUP_ROOT}")
             exit_g_refused("cgroup-root-join-failed", _verdict_dir)

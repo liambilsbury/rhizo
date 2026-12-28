@@ -76,7 +76,7 @@ std::string ExifDateTime() {
   return buf;
 }
 
-// return a product property, the vendor property or the fallback
+// return a product property, the vendor property or the default
 std::string BuildProperty(const char* name, const char* vendorName, const char* fallback) {
 #ifdef __ANDROID__
   char value[PROP_VALUE_MAX] = {};

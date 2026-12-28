@@ -425,7 +425,7 @@ static inline uint8_t clamp8(int v)
     return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
 }
 
-// return the full-range BT.601 luma of an rgb colour
+// return the full-range BT.601 luma of an rgb color
 static inline uint8_t rgb_y(int r, int g, int b)
 {
     return clamp8((19595 * r + 38470 * g + 7471 * b + 32768) >> 16);

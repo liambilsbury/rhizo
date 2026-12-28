@@ -78,7 +78,7 @@ AOSP_SRCS+=(
   "$A/system/memory/libion/ion.c"
   "$A/system/libhidl/base/HidlSupport.cpp"
 )
-# the platform's libbase.so is built on std::__1, not the NDK's std::__ndk1
+# build libbase from source for the NDK's std::__ndk1
 for f in file logging parsebool properties stringprintf strings threads posix_strerror_r errors_unix; do
   AOSP_SRCS+=("$A/system/libbase/$f.cpp")
 done
