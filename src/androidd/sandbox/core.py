@@ -103,7 +103,6 @@ def paths_for(sandbox_id):
 CLONE_NEWNS=0x00020000; CLONE_NEWCGROUP=0x02000000; CLONE_NEWUTS=0x04000000
 CLONE_NEWIPC=0x08000000; CLONE_NEWPID=0x20000000; CLONE_NEWNET=0x40000000
 MS_REC=16384; MS_PRIVATE=1<<18; MS_BIND=4096; MS_RDONLY=1; MS_REMOUNT=32; MS_SHARED=1<<20
-MS_SLAVE=1<<19
 MS_NOSUID=2; MS_NODEV=4; MS_NOEXEC=8
 AT_FDCWD=-100; AT_SYMLINK_NOFOLLOW=0x100; AT_RECURSIVE=0x8000
 MOUNT_ATTR_RDONLY=0x1; MOUNT_ATTR_NOSUID=0x2; MOUNT_ATTR_NODEV=0x4; MOUNT_ATTR_NOEXEC=0x8
@@ -809,11 +808,6 @@ def set_device_filter_link(fd):
             os.close(old)
         except OSError:
             pass
-
-
-def device_filter_link():
-    """return the set_device_filter_link() fd, or -1"""
-    return _DEVICE_FILTER_LINK[0]
 
 
 def drop_device_filter_link():

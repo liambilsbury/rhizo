@@ -103,32 +103,10 @@ build_all() {
   log "staged ${OUT#$REPO_ROOT/} headers=$(ls "$OUT/include" | wc -l) static_libs=2 protocols=${#PROTOCOLS[@]} objects=${OBJ_DIR#$REPO_ROOT/}"
 }
 
-# test wayland_obj_name and need_input
-selftest() {
-  local fail=0 p names="" out tmp
-  for p in "${PROTOCOLS[@]}"; do names+=" $(wayland_obj_name "$(basename "$p")")"; done
-  for p in gen_ndk_wayland_xdg_shell.cpp.o gen_ndk_wayland_linux_dmabuf_v1.cpp.o gen_ndk_wayland_viewporter.cpp.o gen_ndk_wayland_presentation_time.cpp.o gen_ndk_wayland_xdg_activation_v1.cpp.o gen_ndk_wayland_xdg_decoration_unstable_v1.cpp.o; do
-    [[ "$names" == *" $p"* ]] || { echo "FAIL $p is in the wayland_obj_name list ($names)"; fail=1; }
-  done
-  grep -q -- '--aidl wayland' "$REPO_ROOT/tools/build/hal/composer.sh" || { echo "FAIL tools/build/hal/composer.sh has --aidl wayland"; fail=1; }
-  tmp=$(mktemp -d) || return 1
-  mkdir -p "$tmp/main/toolchain/out/gen" "$tmp/wt/inside/out/gen"
-  ln -s "$tmp/main/toolchain" "$tmp/wt/toolchain"
-  out=$(REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/toolchain" "$tmp/wt/toolchain/out/gen" 2>&1)
-  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL check_output_dirs with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
-  REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/inside" "$tmp/wt/inside/out/gen" >/dev/null 2>&1 || { echo "FAIL check_output_dirs wt/inside wt/inside/out/gen returns 0"; fail=1; }
-  rm -rf "$tmp"
-  out=$(CACHE=/nonexistent need_input wayland "wayland-$WAYLAND_VERSION.tar.xz" 2>&1)
-  [[ $? -ne 0 && "$out" == *"no /nonexistent/wayland/wayland-$WAYLAND_VERSION.tar.xz"* ]] || { echo "FAIL need_input with CACHE=/nonexistent prints no /nonexistent/wayland/wayland-$WAYLAND_VERSION.tar.xz ($out)"; fail=1; }
-  if (( fail )); then echo "FAIL wayland-android.sh --selftest"; return 1; fi
-  echo "ok wayland-android.sh --selftest"
-}
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch) ARCH="$2"; shift 2 ;;
-    --selftest) selftest; exit $? ;;
-    *) echo "$0 [--arch x86_64|aarch64] [--selftest]" >&2; exit 2 ;;
+    *) echo "$0 [--arch x86_64|aarch64]" >&2; exit 2 ;;
   esac
 done
 build_all

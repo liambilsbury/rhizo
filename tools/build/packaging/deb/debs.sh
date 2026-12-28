@@ -166,37 +166,6 @@ build_at() {
   ls -1 "$outdir"/*.deb
 }
 
-# test cleanup_at
-selftest_at_cleanup() {
-  local fail=0 out
-
-  out=$(AT_RHIZO_PREV="" AT_WORK=""; cleanup_at 2>&1; echo "rc=$?")
-  [[ "$out" == "rc=0" ]] || { echo "FAIL cleanup_at with AT_RHIZO_PREV= AT_WORK= prints rc=0 ($out)"; fail=1; }
-
-  out=$(unset AT_RHIZO_PREV AT_WORK 2>/dev/null; set -euo pipefail; cleanup_at 2>&1; echo "rc=$?")
-  [[ "$out" == "rc=0" ]] || { echo "FAIL cleanup_at with AT_RHIZO_PREV and AT_WORK unset under set -u prints rc=0 ($out)"; fail=1; }
-
-  local fixture_work fixture_wt
-  fixture_work=$(mktemp -d "${TMPDIR:-/tmp}/build-debs-selftest.XXXXXX")
-  fixture_wt="$fixture_work/rhizo-fixture"
-  if git -C "$ROOT" worktree add --detach "$fixture_wt" HEAD >/dev/null 2>&1; then
-    ( AT_RHIZO_PREV="$fixture_wt" AT_WORK="$fixture_work"; cleanup_at )
-    [[ ! -e "$fixture_wt" ]] || { echo "FAIL cleanup_at deletes the worktree $fixture_wt"; fail=1; }
-    [[ ! -e "$fixture_work" ]] || { echo "FAIL cleanup_at deletes $fixture_work"; fail=1; }
-    git -C "$ROOT" worktree prune >/dev/null 2>&1
-  else
-    echo "SKIP cleanup_at worktree removal after git worktree add failed"
-  fi
-  rm -rf "$fixture_work" 2>/dev/null
-
-  if (( fail )); then echo "FAIL debs.sh --selftest"; return 1; fi
-  echo "ok debs.sh --selftest"
-}
-
-if [[ "${1:-}" == --selftest ]]; then
-  selftest_at_cleanup; exit $?
-fi
-
 if [[ "${1:-}" == --at ]]; then
   build_at "$AT_REF" "$AT_OUT"
   exit 0

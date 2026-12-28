@@ -245,9 +245,7 @@ def _stage_adb(gfx_src):
             "    disabled\n"
             "    seclabel u:r:adbd:s0\n"
             "    user root\n"
-            "    restart_period 0\n"
-            + ("    setenv LD_PRELOAD /system_ext/lib64/rhizo-adbd-debug-shim.so\n"
-               if os.path.exists(f"{gfx_src}/rhizo-adbd-debug-shim.so") else ""))
+            "    restart_period 0\n")
         adbd_stock_guard = (
             "\non property:init.svc.adbd=running\n"
             "    stop adbd\n"
@@ -262,12 +260,6 @@ def _stage_adb(gfx_src):
                     whole={"adbd_stock_guard": adbd_stock_guard,
                            "adbd_start_line": adbd_start_line,
                            "adbd_root_service": adbd_root_service}, comment_prefix="#"))
-    if RHIZO_ADB_ROOT:
-        shim_src = f"{gfx_src}/rhizo-adbd-debug-shim.so"
-        if os.path.exists(shim_src):
-            import shutil as _shadbroot
-            _shadbroot.copy(shim_src, f"{RUN_ROOT}/system_ext_upper/lib64/rhizo-adbd-debug-shim.so")
-            os.chmod(f"{RUN_ROOT}/system_ext_upper/lib64/rhizo-adbd-debug-shim.so", 0o644)
     adbkey_pub_src = beside("adbkey.pub")
     adb_key_lines = stage_adb_keys((adbkey_pub_src, capabilities.OPERATOR_ADB_KEYS), SYSTEM_ADB_KEYS)
     if adb_key_lines:
@@ -548,11 +540,6 @@ def stage_wifi_hal_bins():
         staged.append(name)
     kmsg(f"RHIZO_MARKER wifi_hal_bins={','.join(staged) or 'none'}")
     return staged
-
-
-def wifi_hal_bins_staged():
-    """return true when the Wi-Fi HAL binaries are staged"""
-    return all(os.path.exists(f"{RUN_ROOT}/vendor/bin/hw/{n}") for n in core.WIFI_HAL_BINS)
 
 
 def stage_codec2_store_bin():

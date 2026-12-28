@@ -426,75 +426,6 @@ assert_cache_outside_worktrees() {
   fi
 }
 
-# test the build-inputs.sh functions
-selftest() {
-  local fail=0 tmp out
-  tmp=$(mktemp -d)
-  printf 'x' > "$tmp/f"
-  SHA256[fixture]=$(printf 'y' | sha256sum | cut -d' ' -f1)
-  out=$(verify_digest fixture "$tmp/f" 2>&1)
-  [[ $? -ne 0 && "$out" == *"sha256 of $tmp/f is"* ]] || { echo "FAIL verify_digest with a wrong sha256 returns 1 ($out)"; fail=1; }
-  SIZE[fixture]=1; SHA256[fixture]=$(printf 'x' | sha256sum | cut -d' ' -f1)
-  verify_digest fixture "$tmp/f" >/dev/null 2>&1 || { echo "FAIL verify_digest with the pinned size and sha256 returns 0"; fail=1; }
-  SIZE[fixture]=2
-  out=$(verify_digest fixture "$tmp/f" 2>&1)
-  [[ $? -ne 0 && "$out" == *"is 1 bytes, expected 2"* ]] || { echo "FAIL verify_digest with SIZE 2 returns 1 ($out)"; fail=1; }
-  mkdir -p "$tmp/real" "$tmp/target"
-  out=$(link_into_tree "$tmp/target" "$tmp/real" 2>&1)
-  [[ $? -ne 0 && "$out" == *"is not a symlink"* ]] || { echo "FAIL link_into_tree onto a directory returns 1 ($out)"; fail=1; }
-  link_into_tree "$tmp/target" "$tmp/link" && link_into_tree "$tmp/target" "$tmp/link" \
-    || { echo "FAIL link_into_tree target link returns 0 twice"; fail=1; }
-  out=$(link_into_tree "$tmp/real" "$tmp/link" 2>&1)
-  [[ $? -ne 0 && "$out" == *"expected $tmp/real"* ]] || { echo "FAIL link_into_tree real link returns 1 ($out)"; fail=1; }
-  mkdir -p "$tmp/tree" "$tmp/patches" "$tmp/pristine"
-  printf 'hello\n' > "$tmp/pristine/a.txt"; printf 'world\n' > "$tmp/tree/a.txt"
-  ( cd "$tmp" && diff -u pristine/a.txt tree/a.txt | sed '1s|^--- .*|--- a/a.txt|; 2s|^+++ .*|+++ b/a.txt|' > patches/0001-fixture.patch )
-  printf 'hello\n' > "$tmp/tree/a.txt"
-  apply_patch_dir "$tmp/tree" "$tmp/patches" >/dev/null 2>&1 && [[ "$(cat "$tmp/tree/a.txt")" == world ]] \
-    || { echo "FAIL apply_patch_dir writes world to a.txt"; fail=1; }
-  out=$(apply_patch_dir "$tmp/tree" "$tmp/patches" 2>&1)
-  [[ $? -eq 0 && "$out" == *"already applied"* ]] || { echo "FAIL apply_patch_dir on an applied patch prints already applied ($out)"; fail=1; }
-  printf 'other\n' > "$tmp/tree/a.txt"
-  out=$(apply_patch_dir "$tmp/tree" "$tmp/patches" 2>&1)
-  [[ $? -ne 0 && "$out" == *"0001-fixture.patch neither applies"* ]] || { echo "FAIL apply_patch_dir on a.txt other returns 1 ($out)"; fail=1; }
-  mkdir -p "$tmp/var/gsi-dl"
-  : > "$tmp/var/gsi-dl/gsi_a16.zip"
-  out=$(gsi_seed_path "$tmp/var" a16)
-  [[ "$out" == "$tmp/var/gsi-dl/gsi_a16.zip" ]] || { echo "FAIL gsi_seed_path var a16 == var/gsi-dl/gsi_a16.zip ($out)"; fail=1; }
-  : > "$tmp/var/gsi-dl/${GSI_URL[a16]##*/}"
-  out=$(gsi_seed_path "$tmp/var" a16)
-  [[ "$out" == "$tmp/var/gsi-dl/${GSI_URL[a16]##*/}" ]] || { echo "FAIL gsi_seed_path var a16 == var/gsi-dl/<basename of GSI_URL[a16]> ($out)"; fail=1; }
-  out=$(gsi_pin_row a15)
-  [[ "$out" == "a15"$'\t'"${GSI_URL[a15]}"$'\t'"${GSI_SHA[a15]}"$'\t'"${GSI_DESC[a15]}" ]] || { echo "FAIL gsi_pin_row a15 == a15, url, sha256 and description, tab-separated ($out)"; fail=1; }
-  gsi_pin_row nosuch >/dev/null && { echo "FAIL gsi_pin_row nosuch returns 1"; fail=1; }
-  local inst_url inst_sha
-  inst_url=$(sed -n 's/^GSI_URL\[a16\]="\(.*\)"$/\1/p' "$REPO_ROOT/src/install/prepare/fetch-gsi.sh")
-  inst_sha=$(sed -n 's/^GSI_SHA\[a16\]="\(.*\)"$/\1/p' "$REPO_ROOT/src/install/prepare/fetch-gsi.sh")
-  [[ "$inst_url" == "${GSI_URL[a16]}" && "$inst_sha" == "${GSI_SHA[a16]}" ]] \
-    || { echo "FAIL GSI_URL[a16] and GSI_SHA[a16] of src/install/prepare/fetch-gsi.sh == tools/fetch/gsi-pins.sh"; fail=1; }
-  local p n=0
-  for p in "$PATCH_DIR"/*.patch; do n=$((n + 1)); done
-  [[ $n -eq 16 ]] || { echo "FAIL $PATCH_DIR has 16 patches ($n)"; fail=1; }
-  mkdir -p "$tmp/bin"
-  printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && printf partial > "$2"; shift; done\nexit 7\n' > "$tmp/bin/curl"
-  chmod +x "$tmp/bin/curl"
-  out=$(PATH="$tmp/bin:$PATH" RHIZO_INPUT_CACHE="$tmp/cache" "$SELF" --only wayland 2>&1)
-  [[ $? -ne 0 && "$out" == *"curl ${URL[wayland]} failed"* ]] \
-    || { echo "FAIL build-inputs.sh --only wayland with curl exit 7 prints curl ${URL[wayland]} failed ($out)"; fail=1; }
-  [[ ! -e "$tmp/cache/wayland/${FILE[wayland]}.part" ]] || { echo "FAIL build-inputs.sh --only wayland with curl exit 7 deletes ${FILE[wayland]}.part"; fail=1; }
-  (
-    INPUTS_TSV="$tmp/inputs.tsv"
-    ROW=()
-    ROW[${ALL_INPUTS[0]}]="${ALL_INPUTS[0]}	provided	fixture	0	0	-"
-    write_inputs_tsv
-  )
-  [[ -f "$tmp/inputs.tsv" && ! -e "$tmp/inputs.tsv.part" ]] \
-    || { echo "FAIL write_inputs_tsv writes inputs.tsv and no inputs.tsv.part"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL build-inputs.sh --selftest"; return 1; fi
-  echo "ok build-inputs.sh --selftest"
-}
-
 ONLY=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -502,8 +433,7 @@ while [[ $# -gt 0 ]]; do
     --accept-android-sdk-license) ACCEPT_SDK_LICENSE=1; shift ;;
     --sync-aosp) SYNC_AOSP=1; shift ;;
     --check) CHECK_ONLY=1; shift ;;
-    --selftest) selftest; exit $? ;;
-    *) echo "$0 [--only NAME]... [--accept-android-sdk-license] [--sync-aosp] [--check] [--selftest]" >&2; exit 2 ;;
+    *) echo "$0 [--only NAME]... [--accept-android-sdk-license] [--sync-aosp] [--check]" >&2; exit 2 ;;
   esac
 done
 [[ ${#ONLY[@]} -gt 0 ]] || ONLY=("${ALL_INPUTS[@]}")

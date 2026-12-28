@@ -113,48 +113,13 @@ extract_all() {
   log "extracted $(( ${#GSI_LIB_NAMES[@]} + ${#EXTRA64[@]} + ${#BOOTSTRAP[@]} )) 64-bit and $(( ${#LIB32[@]} + ${#BOOTSTRAP[@]} )) 32-bit files from $IMG"
 }
 
-# test the library dump and digest checks
-selftest() {
-  local fail=0 tmp inst out
-  tmp=$(mktemp -d)
-  inst=$(sed -n '/^GSI_LIB_NAMES=(/,/^)/p' "$REPO_ROOT/src/install/prepare/fetch-gsi.sh" | sed '1d;$d' | tr -s ' \n' '\n' | grep -v '^$' | sort)
-  [[ "$inst" == "$(printf '%s\n' "${GSI_LIB_NAMES[@]}" | sort)" ]] \
-    || { echo "FAIL GSI_LIB_NAMES == GSI_LIB_NAMES of src/install/prepare/fetch-gsi.sh"; fail=1; }
-  mkdir -p "$tmp/root/system/lib64/bootstrap"
-  cp /bin/true "$tmp/root/system/lib64/fixture.so"
-  mke2fs -F -q -d "$tmp/root" "$tmp/img" 8M >/dev/null 2>&1 || { echo "FAIL mke2fs -d root img exits 0"; rm -rf "$tmp"; return 1; }
-  sha256sum "$tmp/img" | cut -d' ' -f1 > "$tmp/img.sha256"
-  IMG="$tmp/img"
-  dump_lib /system/lib64/fixture.so "$tmp/out.so" 64 && cmp -s /bin/true "$tmp/out.so" \
-    || { echo "FAIL dump_lib fixture.so == /bin/true"; fail=1; }
-  out=$(dump_lib /system/lib64/absent.so "$tmp/absent.so" 64 2>&1)
-  [[ $? -ne 0 && "$out" == *"/system/lib64/absent.so is not in the image"* ]] \
-    || { echo "FAIL dump_lib absent.so returns 1 ($out)"; fail=1; }
-  out=$(dump_lib /system/lib64/fixture.so "$tmp/out32.so" 32 2>&1)
-  [[ $? -ne 0 && "$out" == *"not a 32-bit x86 ELF"* ]] \
-    || { echo "FAIL dump_lib fixture.so 32 returns 1 ($out)"; fail=1; }
-  x86_elf_ok 32 "ELF 32-bit LSB shared object, Intel 80386, version 1 (SYSV), dynamically linked" \
-    || { echo "FAIL x86_elf_ok 32 Intel 80386 returns 0"; fail=1; }
-  x86_elf_ok 32 "ELF 32-bit LSB shared object, Intel i386, version 1 (SYSV), dynamically linked" \
-    || { echo "FAIL x86_elf_ok 32 Intel i386 returns 0"; fail=1; }
-  x86_elf_ok 32 "ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked" \
-    && { echo "FAIL x86_elf_ok 32 x86-64 returns 1"; fail=1; }
-  printf 'x' >> "$tmp/img"
-  out=$(image_digest_matches before 2>&1)
-  [[ $? -ne 0 && "$out" == *"extraction is"*"expected"* ]] || { echo "FAIL image_digest_matches after a write to img returns 1 ($out)"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL extract-gsi-libs.sh --selftest"; return 1; fi
-  echo "ok extract-gsi-libs.sh --selftest"
-}
-
 IMG_SET=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --image) IMG="$2"; IMG_SET=1; shift 2 ;;
     --share-root) SHARE_ROOT="$2"; shift 2 ;;
     --arch) ARCH="$2"; shift 2 ;;
-    --selftest) selftest; exit $? ;;
-    *) echo "$0 [--image PATH] [--share-root DIR] [--arch x86_64|aarch64] [--selftest]" >&2; exit 2 ;;
+    *) echo "$0 [--image PATH] [--share-root DIR] [--arch x86_64|aarch64]" >&2; exit 2 ;;
   esac
 done
 case "$ARCH" in

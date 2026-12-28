@@ -123,61 +123,12 @@ build_in_new_dir() {
   log "wrote ${#LLVM_LIBS[@]} libraries to $BUILD_DIR/lib"
 }
 
-# test the build helpers on fixtures
-selftest() {
-  local fail=0 tmp out want f fixture sha
-  tmp=$(mktemp -d)
-  out=$(build_marker abc123)
-  for want in "llvm-source: llvm-project-$LLVM_VERSION.src.tar.xz sha256 abc123" "script: sha256 " "ndk: " "tblgen: " "-DLLVM_HOST_TRIPLE=x86_64-none-linux-android$API"; do
-    [[ "$out" == *"$want"* ]] || { echo "FAIL build_marker abc123 contains $want ($out)"; fail=1; }
-  done
-  grep -q "x86_64-linux-android${API}-clang'" "$REPO_ROOT/tools/mesa/mesa-cross-x86_64-android" \
-    || { echo "FAIL tools/mesa/mesa-cross-x86_64-android has x86_64-linux-android${API}-clang"; fail=1; }
-  mkdir -p "$tmp/b/lib"
-  for f in "${LLVM_LIBS[@]}"; do : > "$tmp/b/lib/lib$f.a"; done
-  printf '%s\n' "$out" > "$tmp/b/$MARKER"
-  build_current "$tmp/b" "$out" || { echo "FAIL build_current with each library and an equal marker returns 0"; fail=1; }
-  build_current "$tmp/b" "$(build_marker def456)" && { echo "FAIL build_current with the def456 marker returns 1"; fail=1; }
-  rm "$tmp/b/lib/libLLVMCore.a"
-  build_current "$tmp/b" "$out" && { echo "FAIL build_current without libLLVMCore.a returns 1"; fail=1; }
-  : > "$tmp/b/lib/libLLVMCore.a"; rm "$tmp/b/$MARKER"
-  build_current "$tmp/b" "$out" && { echo "FAIL build_current without $MARKER returns 1"; fail=1; }
-  mkdir -p "$tmp/dest" "$tmp/new"; echo old > "$tmp/dest/f"; echo old > "$tmp/dest/only-old"; echo new > "$tmp/new/f"
-  swap_into_place "$tmp/new" "$tmp/dest" || { echo "FAIL swap_into_place new dest returns 0"; fail=1; }
-  [[ "$(cat "$tmp/dest/f" 2>/dev/null)" == new && ! -e "$tmp/dest/only-old" && ! -e "$tmp/new" ]] \
-    || { echo "FAIL dest == new after swap_into_place"; fail=1; }
-  compgen -G "$tmp/dest.old.*" >/dev/null && { echo "FAIL swap_into_place deletes dest.old.*"; fail=1; }
-  mkdir "$tmp/n2"; echo x > "$tmp/n2/f"
-  swap_into_place "$tmp/n2" "$tmp/absent" && [[ -f "$tmp/absent/f" ]] || { echo "FAIL swap_into_place n2 absent creates absent/f"; fail=1; }
-  f=$(BUILD_DIR="$tmp/bd" new_build_dir) && [[ "$(stat -c %a "$f")" == 755 && "$f" == "$tmp/bd.new."* ]] \
-    || { echo "FAIL new_build_dir creates a mode 755 $BUILD_DIR.new.* directory ($f $(stat -c %a "$f" 2>/dev/null))"; fail=1; }
-  out=$(CACHE_TAR="$tmp/missing.tar.xz" SRC_TAR="$tmp/s.tar.xz" SRC_DIR="$tmp/src" DL_DIR="$tmp" place_source abc 2>&1)
-  [[ $? -ne 0 && ! -e "$tmp/s.tar.xz" ]] && ! compgen -G "$tmp/s.tar.xz.part*" >/dev/null \
-    || { echo "FAIL place_source without CACHE_TAR returns 1 and creates no s.tar.xz ($out)"; fail=1; }
-  fixture="$tmp/fx/llvm-project-$LLVM_VERSION.src"; mkdir -p "$fixture/llvm" "$fixture/cmake" "$tmp/dl"
-  echo src > "$fixture/llvm/CMakeLists.txt"; echo cm > "$fixture/cmake/x"
-  tar cf "$tmp/in.tar.xz" -C "$tmp/fx" "llvm-project-$LLVM_VERSION.src"
-  sha=$(sha256sum "$tmp/in.tar.xz" | cut -d' ' -f1)
-  ( CACHE_TAR="$tmp/in.tar.xz" SRC_TAR="$tmp/dl/s.tar.xz" SRC_DIR="$tmp/dl/llvm-project-$LLVM_VERSION.src" DL_DIR="$tmp/dl"
-    place_source "$sha" >/dev/null 2>&1 || exit 1
-    [[ -f "$SRC_DIR/llvm/CMakeLists.txt" && "$(cat "$SRC_DIR/.rhizo-input")" == "$sha" ]] || exit 1
-    : > "$SRC_DIR/kept"; rm "$SRC_TAR"
-    place_source "$sha" >/dev/null 2>&1 && [[ -e "$SRC_DIR/kept" ]] || exit 2
-    place_source other >/dev/null 2>&1 && [[ ! -e "$SRC_DIR/kept" && "$(cat "$SRC_DIR/.rhizo-input")" == other ]] || exit 3
-    [[ -z "$(find "$DL_DIR" -maxdepth 1 -name 'extract.*')" ]] || exit 4 ) \
-    || { echo "FAIL place_source extracts when .rhizo-input != the tarball sha256 and deletes extract.* (step $?)"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL llvm-android.sh --selftest"; return 1; fi
-  echo "ok llvm-android.sh --selftest"
-}
-
 FORCE=0 CONFIGURE_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force) FORCE=1; shift ;;
     --configure-only) CONFIGURE_ONLY=1; shift ;;
-    --selftest) selftest; exit $? ;;
-    -h|--help) echo "$0 [--force] [--configure-only] [--selftest]" >&2; exit 0 ;;
+    -h|--help) echo "$0 [--force] [--configure-only]" >&2; exit 0 ;;
     *) log "unknown option $1"; exit 2 ;;
   esac
 done

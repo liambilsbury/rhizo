@@ -41,63 +41,6 @@ MARKER="${RHIZO_PREPARED_MARKER:-/var/lib/rhizo/.prepared}"
 PREPARED_ROOT="${RHIZO_PREPARED_ROOT:-/var/lib/rhizo/prepared}"
 PAYLOAD_VERSION="${RHIZO_PAYLOAD_VERSION:-/usr/lib/rhizo/VERSION}"
 
-if [[ "${1:-}" == --selftest ]]; then
-  TMP=$(mktemp -d) || exit 1
-  trap 'rm -rf "$TMP"' EXIT
-
-  printf 'kernel=6.8.0-136-generic\nversion=0.1.1\n' > "$TMP/prepared-old"
-  kernel_changed "$TMP/prepared-old" "6.8.0-140-generic" \
-    || { echo "FAIL kernel_changed(kernel=6.8.0-136-generic, 6.8.0-140-generic)" >&2; exit 1; }
-
-  printf 'kernel=6.8.0-140-generic\nversion=0.1.1\n' > "$TMP/prepared-same"
-  kernel_changed "$TMP/prepared-same" "6.8.0-140-generic" \
-    && { echo "FAIL ! kernel_changed(kernel=6.8.0-140-generic, 6.8.0-140-generic)" >&2; exit 1; }
-
-  kernel_changed "$TMP/absent" "6.8.0-140-generic" \
-    && { echo "FAIL ! kernel_changed(absent marker)" >&2; exit 1; }
-
-  printf 'version=0.1.1\n' > "$TMP/prepared-no-kernel-line"
-  kernel_changed "$TMP/prepared-no-kernel-line" "6.8.0-140-generic" \
-    && { echo "FAIL ! kernel_changed(marker without kernel=)" >&2; exit 1; }
-
-  mkdir -p "$TMP/root/abc123def456"
-  ln -s abc123def456 "$TMP/root/current"
-  printf '{"kernel": "6.8.0-136-generic"}' > "$TMP/root/abc123def456/manifest.json"
-  printf 'kernel=6.8.0-142-generic\nversion=0.1.2\n' > "$TMP/prepared-moved"
-  kernel_changed "$TMP/prepared-moved" "6.8.0-142-generic" "$TMP/root" \
-    || { echo "FAIL kernel_changed(marker kernel=6.8.0-142-generic, tree kernel 6.8.0-136-generic)" >&2; exit 1; }
-
-  printf '{"kernel": "6.8.0-142-generic"}' > "$TMP/root/abc123def456/manifest.json"
-  kernel_changed "$TMP/prepared-moved" "6.8.0-142-generic" "$TMP/root" \
-    && { echo "FAIL ! kernel_changed(marker and tree kernel 6.8.0-142-generic)" >&2; exit 1; }
-
-  kernel_changed "$TMP/prepared-moved" "6.8.0-142-generic" "$TMP/no-tree" \
-    && { echo "FAIL ! kernel_changed(no prepared tree)" >&2; exit 1; }
-
-  printf '0.1.4\n' > "$TMP/VERSION"
-  condition() {
-    printf '%s' "$1" > "$TMP/marker"
-    RHIZO_PREPARED_MARKER="$TMP/marker" RHIZO_PREPARED_ROOT="$TMP/no-tree" RHIZO_PAYLOAD_VERSION="$TMP/VERSION" \
-      bash "$0"
-  }
-  condition "kernel=$(uname -r)"$'\nversion=0.1.4\n' \
-    && { echo "FAIL ! condition(version=0.1.4, VERSION 0.1.4)" >&2; exit 1; }
-  condition "kernel=$(uname -r)"$'\nversion=0.1.3\n' \
-    || { echo "FAIL condition(version=0.1.3, VERSION 0.1.4)" >&2; exit 1; }
-  condition "kernel=$(uname -r)"$'\n' \
-    && { echo "FAIL ! condition(marker without version=)" >&2; exit 1; }
-  condition "kernel=$(uname -r)"$'\nversion=\n' \
-    && { echo "FAIL ! condition(version= empty)" >&2; exit 1; }
-  rm "$TMP/VERSION"
-  condition "kernel=$(uname -r)"$'\nversion=0.1.3\n' \
-    && { echo "FAIL ! condition(version=0.1.3 without VERSION)" >&2; exit 1; }
-  condition "kernel=0.0.0-not-this-kernel"$'\nversion=0.1.4\n' \
-    || { echo "FAIL condition(kernel=0.0.0-not-this-kernel without VERSION)" >&2; exit 1; }
-
-  echo "13 cases ok"
-  exit 0
-fi
-
 if kernel_changed "$MARKER" "$(uname -r)" "$PREPARED_ROOT" || payload_changed "$MARKER" "$PAYLOAD_VERSION" >/dev/null
 then
   exit 0

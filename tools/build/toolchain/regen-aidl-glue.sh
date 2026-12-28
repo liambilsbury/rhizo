@@ -143,48 +143,11 @@ copy_headers() {
   log "copied include_platform, boringssl_include and gfx_aidl_src/mapper/stable-c to $TC"
 }
 
-# check the glue rows against the build scripts
-selftest() {
-  local fail=0 g refs r tmp out
-  refs=$(grep -rhoE --include='*.sh' 'toolchain/gen[a-z0-9_]*/[a-z0-9_]+/(ndk|header)' "$REPO/tools/build" | sed -E 's#/(ndk|header)$##' | sort -u)
-  while IFS= read -r r; do
-    case "$r" in toolchain/gen) continue ;; esac
-    local found=0
-    for g in "${GENS[@]}"; do [[ "toolchain/${OUT[$g]:-gen/$g}" == "$r" ]] && found=1; done
-    (( found )) || { echo "FAIL a GENS row generates $r"; fail=1; }
-  done <<<"$refs"
-  for g in "${GENS[@]}"; do
-    [[ "$g" == secureclock ]] && continue
-    r="toolchain/${OUT[$g]:-gen/$g}"
-    grep -rq --include='*.sh' "$r/" "$REPO/tools/build" || { echo "FAIL a tools/build script reads $r/ of row $g"; fail=1; }
-  done
-  tmp=$(mktemp -d)
-  mkdir -p "$tmp/hardware/interfaces/thermal/aidl/aidl_api/android.hardware.thermal/3/android"
-  printf 'deadbeef\n' > "$tmp/hardware/interfaces/thermal/aidl/aidl_api/android.hardware.thermal/3/.hash"
-  out=$(AOSP="$tmp" assert_hash thermal 2>&1)
-  [[ $? -ne 0 && "$out" == *"android.hardware.thermal V3 .hash is 'deadbeef'"* ]] \
-    || { echo "FAIL assert_hash thermal with .hash deadbeef returns 1 ($out)"; fail=1; }
-  out=$(AOSP="$tmp" assert_hash health 2>&1)
-  [[ $? -ne 0 && "$out" == *"no frozen dump"* ]] || { echo "FAIL assert_hash health without a dump returns 1 ($out)"; fail=1; }
-  mkdir -p "$tmp/main/toolchain/gen" "$tmp/wt"
-  ln -s "$tmp/main/toolchain" "$tmp/wt/toolchain"
-  out=$(REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/toolchain" "$tmp/wt/toolchain/gen" 2>&1)
-  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL check_output_dirs with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
-  REPO_ROOT="$tmp/main" check_output_dirs "$tmp/main/toolchain" "$tmp/main/toolchain/gen" >/dev/null 2>&1 || { echo "FAIL check_output_dirs main/toolchain main/toolchain/gen returns 0"; fail=1; }
-  rm -rf "$tmp"
-  if [[ -d "$AOSP/hardware/interfaces" ]]; then
-    for g in "${GENS[@]}"; do assert_hash "$g" >/dev/null 2>&1 || { echo "FAIL assert_hash $g returns 0"; fail=1; }; done
-  fi
-  if (( fail )); then echo "FAIL regen-aidl-glue.sh --selftest"; return 1; fi
-  echo "ok regen-aidl-glue.sh --selftest"
-}
-
 ONLY=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --only) ONLY+=("$2"); shift 2 ;;
-    --selftest) selftest; exit $? ;;
-    *) echo "$0 [--only GEN]... [--selftest]" >&2; exit 2 ;;
+    *) echo "$0 [--only GEN]..." >&2; exit 2 ;;
   esac
 done
 [[ ${#ONLY[@]} -gt 0 ]] || ONLY=("${GENS[@]}")

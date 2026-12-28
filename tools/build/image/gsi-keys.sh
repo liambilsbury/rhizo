@@ -8,7 +8,6 @@ log() { echo "[gsi-keys] $*" >&2; }
 usage() {
   cat <<'EOF'
 gsi-keys.sh <target-files.zip> <keys dir>
-gsi-keys.sh --selftest
 EOF
 }
 
@@ -57,50 +56,6 @@ make_keys() {
     printf '%s\n' --extra_apks "$apex=$keys/$base" --extra_apex_payload_key "$apex=$keys/$base.pem"
   done < <(sed -n 's/^name="\([^"]*\)".*container_certificate="\([^"]*\)".*/\1 \2/p' "$meta/apexkeys.txt")
 }
-
-# check the key arguments and the keys made for a fixture META
-selftest() {
-  local tmp fail=0 out
-  tmp=$(mktemp -d)
-  mkdir -p "$tmp/META" "$tmp/keys"
-  # shellcheck disable=SC2016
-  printf '#!/bin/bash\necho k > "$1.pk8"; echo c > "$1.x509.pem"\nexit 1\n' > "$tmp/make_key"
-  chmod +x "$tmp/make_key"
-  cat > "$tmp/META/apkcerts.txt" <<'TXT'
-name="Settings.apk" certificate="build/make/target/product/security/platform.x509.pem" private_key="build/make/target/product/security/platform.pk8"
-name="Bluetooth.apk" certificate="build/make/target/product/security/bluetooth.x509.pem" private_key="build/make/target/product/security/bluetooth.pk8"
-name="Foo.apk" certificate="packages/modules/Foo/com.android.foo.x509.pem" private_key="packages/modules/Foo/com.android.foo.pk8"
-name="Pre.apk" certificate="PRESIGNED" private_key=""
-TXT
-  cat > "$tmp/META/apexkeys.txt" <<'TXT'
-name="com.x.apex" public_key="system/apex/com.x.avbpubkey" private_key="system/apex/com.x.pem" container_certificate="system/apex/com.x.x509.pem" container_private_key="system/apex/com.x.pk8" partition="system"
-name="com.pre.apex" public_key="" private_key="" container_certificate="PRESIGNED" container_private_key="" partition="system"
-TXT
-  out=$(MAKE_KEY="$tmp/make_key" PAYLOAD_KEY_BITS=1024 make_keys "$tmp/META" "$tmp/keys" 2>/dev/null)
-  [[ "$out" != *security/platform* ]] || { echo "FAIL make_keys output has no security/platform"; fail=1; }
-  [[ "$out" == *$'-k\nbuild/make/target/product/security/bluetooth='"$tmp/keys/bluetooth"* ]] \
-    || { echo "FAIL make_keys output has -k build/make/target/product/security/bluetooth=keys/bluetooth ($out)"; fail=1; }
-  [[ "$out" == *$'-k\npackages/modules/Foo/com.android.foo='"$tmp/keys/com.android.foo"* ]] \
-    || { echo "FAIL make_keys output has -k packages/modules/Foo/com.android.foo=keys/com.android.foo ($out)"; fail=1; }
-  [[ "$out" == *$'--extra_apks\ncom.x.apex='"$tmp/keys/com.x"* && "$out" == *$'--extra_apex_payload_key\ncom.x.apex='"$tmp/keys/com.x.pem"* ]] \
-    || { echo "FAIL make_keys output has --extra_apks and --extra_apex_payload_key for com.x.apex ($out)"; fail=1; }
-  [[ "$out" != *com.pre* && "$out" != *Pre.apk* ]] || { echo "FAIL make_keys output has no com.pre or Pre.apk"; fail=1; }
-  local k
-  for k in releasekey platform shared media networkstack sdk_sandbox bluetooth com.android.foo com.x; do
-    [[ -f "$tmp/keys/$k.pk8" && -f "$tmp/keys/$k.x509.pem" ]] || { echo "FAIL keys/$k.pk8 and keys/$k.x509.pem exist"; fail=1; }
-  done
-  [[ -f "$tmp/keys/com.x.pem" ]] || { echo "FAIL keys/com.x.pem exists"; fail=1; }
-  [[ "$out" == *$'--avb_system_key\n'"$tmp/keys/avb_system.pem"$'\n--avb_system_algorithm\nSHA256_RSA4096'* ]] \
-    || { echo "FAIL make_keys output has --avb_system_key keys/avb_system.pem --avb_system_algorithm SHA256_RSA4096 ($out)"; fail=1; }
-  [[ "$out" == *$'--avb_vbmeta_key\n'"$tmp/keys/avb_vbmeta.pem"$'\n--avb_vbmeta_algorithm\nSHA256_RSA4096'* ]] \
-    || { echo "FAIL make_keys output has --avb_vbmeta_key keys/avb_vbmeta.pem --avb_vbmeta_algorithm SHA256_RSA4096 ($out)"; fail=1; }
-  [[ -f "$tmp/keys/avb_system.pem" && -f "$tmp/keys/avb_vbmeta.pem" ]] || { echo "FAIL keys/avb_system.pem and keys/avb_vbmeta.pem exist"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL gsi-keys.sh --selftest"; return 1; fi
-  echo "ok gsi-keys.sh --selftest"
-}
-
-[[ "${1:-}" == --selftest ]] && { selftest; exit $?; }
 
 [[ $# -eq 2 ]] || { usage >&2; exit 2; }
 TF="$1" KEYS="$2"

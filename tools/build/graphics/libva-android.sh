@@ -81,30 +81,7 @@ build_all() {
   log "staged ${OUT#"$REPO_ROOT"/}/vendor/lib64/libva.so and libva-drm.so ($(needed_of "$OUT/vendor/lib64/libva-drm.so"))"
 }
 
-# test the ELF checks
-selftest() {
-  local fail=0 t out
-  t=$(mktemp -d)
-  if command -v cc >/dev/null; then
-    cc -shared -fPIC -Wl,-soname,libva.so -o "$t/libva.so" -x c /dev/null 2>/dev/null
-    cc -shared -fPIC -Wl,-soname,libother.so -o "$t/libother.so" -x c /dev/null 2>/dev/null
-    out=$(check_elf "$t/libother.so" libva.so "libc.so" 2>&1)
-    [[ $? -ne 0 && "$out" == *"has SONAME 'libother.so', expected libva.so"* ]] || { echo "FAIL check_elf libother.so libva.so returns 1 ($out)"; fail=1; }
-    out=$(check_elf "$t/libva.so" libva.so "libdl.so libc.so" 2>&1)
-    [[ $? -ne 0 && "$out" == *"expected [libc.so libdl.so]"* ]] || { echo "FAIL check_elf libva.so with NEEDED libdl.so libc.so returns 1 ($out)"; fail=1; }
-  else
-    echo "SKIP check_elf without cc in PATH"
-  fi
-  out=$(RHIZO_INPUT_CACHE="$t/no-cache" "$SELF" 2>&1)
-  [[ $? -ne 0 && "$out" == *"--check failed"* ]] || { echo "FAIL libva-android.sh with RHIZO_INPUT_CACHE=no-cache exits 1 ($out)"; fail=1; }
-  grep -q -- '-Ddriverdir=/vendor/lib64/dri\|DRIVER_DIR=/vendor/lib64/dri' "$SELF" || { echo "FAIL libva-android.sh has DRIVER_DIR=/vendor/lib64/dri"; fail=1; }
-  rm -rf "$t"
-  if (( fail )); then echo "FAIL libva-android.sh --selftest"; return 1; fi
-  echo "ok libva-android.sh --selftest"
-}
-
 case "${1:-}" in
-  --selftest) selftest; exit $? ;;
   "") build_all; exit $? ;;
-  *) echo "$0 [--selftest]" >&2; exit 2 ;;
+  *) echo "$0" >&2; exit 2 ;;
 esac

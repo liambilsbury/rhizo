@@ -1,4 +1,3 @@
-import os
 import sys
 import time
 
@@ -65,17 +64,6 @@ class Service:
                 pass
 
 
-def read_first_existing(paths):
-    """return the first readable path and the path text"""
-    for p in paths:
-        try:
-            with open(p) as f:
-                return p, f.read()
-        except OSError:
-            continue
-    return None, None
-
-
 def sanitize_for_log(s, max_len=255):
     """escape control characters in a log string"""
     out = []
@@ -98,11 +86,3 @@ def monotonic():
 def now():
     """return the wall clock in seconds"""
     return time.time()
-
-
-def env_flag(name, default=False):
-    """return a boolean from an environment variable"""
-    v = os.environ.get(name)
-    if v is None:
-        return default
-    return v not in ("", "0", "no", "false")

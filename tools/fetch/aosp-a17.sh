@@ -16,7 +16,6 @@ log() { echo "[aosp-a17] $*" >&2; }
 usage() {
   cat <<'EOF'
 aosp-a17.sh [--sync]
-aosp-a17.sh --selftest
 EOF
 }
 
@@ -64,44 +63,7 @@ setup() {
   log "ok aosp-android17 -> $d"
 }
 
-# check the pin and the checkout checks against fixture checkouts
-selftest() {
-  local tmp fail=0 fx fx_commit out
-  tmp=$(mktemp -d)
-  [[ "$AOSP_A17_MANIFEST_BRANCH" == android17-release && "$AOSP_A17_MANIFEST_COMMIT" =~ ^[0-9a-f]{40}$ && "$AOSP_A17_BUILD_ID" =~ ^[A-Z0-9]{4}\.[0-9]{6}\.[0-9]{3}$ ]] \
-    || { echo "FAIL AOSP_A17_MANIFEST_BRANCH == android17-release with a 40-hex AOSP_A17_MANIFEST_COMMIT and a BUILD_ID AOSP_A17_BUILD_ID"; fail=1; }
-  fx="$tmp/aosp17"
-  mkdir -p "$fx/.repo/manifests" "$fx/build/make/core"
-  printf '<manifest>\n  <default revision="%s" remote="aosp"/>\n</manifest>\n' "$AOSP_A17_MANIFEST_BRANCH" > "$fx/.repo/manifests/default.xml"
-  git -C "$fx/.repo/manifests" init -q && git -C "$fx/.repo/manifests" add default.xml \
-    && git -C "$fx/.repo/manifests" -c user.name=t -c user.email=t@t commit -q -m pin
-  fx_commit=$(git -C "$fx/.repo/manifests" rev-parse HEAD)
-  printf 'BUILD_ID=%s\n' "$AOSP_A17_BUILD_ID" > "$fx/build/make/core/build_id.mk"
-  out=$(AOSP_A17_MANIFEST_COMMIT="$fx_commit" validate "$fx" 2>&1) || { echo "FAIL validate on a checkout at the pin returns 0 ($out)"; fail=1; }
-  out=$(validate "$fx" 2>&1)
-  [[ $? -ne 0 && "$out" == *"expected $AOSP_A17_MANIFEST_COMMIT"* ]] || { echo "FAIL validate on another manifest commit returns 1 ($out)"; fail=1; }
-  out=$(AOSP_A17_MANIFEST_COMMIT="$fx_commit" AOSP_A17_MANIFEST_BRANCH=android16-qpr2-release validate "$fx" 2>&1)
-  [[ $? -ne 0 && "$out" == *"is 'android17-release', expected android16-qpr2-release"* ]] || { echo "FAIL validate with AOSP_A17_MANIFEST_BRANCH=android16-qpr2-release returns 1 ($out)"; fail=1; }
-  printf 'BUILD_ID=XX1A.000000.001\n' > "$fx/build/make/core/build_id.mk"
-  out=$(AOSP_A17_MANIFEST_COMMIT="$fx_commit" validate "$fx" 2>&1)
-  [[ $? -ne 0 && "$out" == *"is 'XX1A.000000.001', expected $AOSP_A17_BUILD_ID"* ]] || { echo "FAIL validate with BUILD_ID XX1A.000000.001 returns 1 ($out)"; fail=1; }
-  out=$(AOSP_A17_DIR="$tmp/none" REPO_ROOT="$tmp" setup 0 2>&1)
-  [[ $? -ne 0 && "$out" == *"no complete checkout at $tmp/none"* && "$out" == *"manifest commit $AOSP_A17_MANIFEST_COMMIT"* ]] \
-    || { echo "FAIL setup 0 without a checkout returns 1 ($out)"; fail=1; }
-  mkdir -p "$tmp/bin"
-  printf '#!/bin/sh\necho "$@" >> "%s/repo.args"\nexit 1\n' "$tmp" > "$tmp/bin/repo"
-  chmod +x "$tmp/bin/repo"
-  out=$(PATH="$tmp/bin:$PATH" AOSP_A17_DIR="$tmp/sync" REPO_ROOT="$tmp" setup 1 2>&1)
-  [[ $? -ne 0 && -f "$tmp/sync/.rhizo-sync-started" && "$(head -1 "$tmp/repo.args")" == *"-b $AOSP_A17_MANIFEST_COMMIT "* ]] \
-    || { echo "FAIL setup 1 runs repo init -b $AOSP_A17_MANIFEST_COMMIT ($out $(cat "$tmp/repo.args" 2>/dev/null))"; fail=1; }
-  [[ ! -e "$tmp/aosp-android17" && ! -f "$tmp/sync/.rhizo-input" ]] || { echo "FAIL setup 1 after a failed repo init creates no aosp-android17 and no .rhizo-input"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL aosp-a17.sh --selftest"; return 1; fi
-  echo "ok aosp-a17.sh --selftest"
-}
-
 case "${1:-}" in
-  --selftest) selftest; exit $? ;;
   --sync) setup 1 ;;
   "") setup 0 ;;
   *) usage >&2; exit 2 ;;

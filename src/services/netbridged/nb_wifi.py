@@ -10,7 +10,6 @@ from nb_common import log, monotonic, sanitize_for_log
 from nb_routes import (AF_NETLINK, NLM_F_DUMP, NetlinkQuery, attrs_of, interface_name, iter_attrs,
                        iter_nlmsgs, nla, u32_of, write_atomic)
 
-WIFI_MODES = ("mirror", "fixed", "off")
 FIXED_SSID = b"Rhizo"
 FIXED_SIGNAL_MBM = -4000
 SIGNAL_STEP_MBM = 300

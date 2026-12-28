@@ -342,25 +342,6 @@ void DmaBufSync(int fd, bool start, bool write) {
 }
 
 std::mutex g_syncobjMutex;
-int g_syncobjHandle = -1;
-bool g_syncobjTried = false;
-
-// return the handle of a shared signaled DRM syncobj
-int SyncobjHandleLocked(int drmFd) {
-  if (!g_syncobjTried) {
-    g_syncobjTried = true;
-    struct drm_syncobj_create create_req {};
-    create_req.flags = DRM_SYNCOBJ_CREATE_SIGNALED;
-    if (ioctl(drmFd, DRM_IOCTL_SYNCOBJ_CREATE, &create_req) < 0) {
-      klogf("DRM_IOCTL_SYNCOBJ_CREATE failed errno=%d (%s)",
-            errno, strerror(errno));
-    } else {
-      g_syncobjHandle = static_cast<int>(create_req.handle);
-    }
-  }
-  return g_syncobjHandle;
-}
-
 int TriviallySignaledFence();
 // return a dup of the shared signaled fence
 int SharedSignaledReleaseFence() {

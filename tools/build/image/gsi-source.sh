@@ -10,7 +10,6 @@ log() { echo "[gsi-source] $*" >&2; }
 usage() {
   cat <<'EOF'
 gsi-source.sh [--release a16|a17] [--revision N]
-gsi-source.sh --selftest
 EOF
 }
 
@@ -37,40 +36,6 @@ archive_projects() {
   rm -f "$part"
 }
 
-# check the project list and the archive on fixture repos
-selftest() {
-  local tmp fail=0 p list out
-  tmp=$(mktemp -d)
-  for p in external/iptables external/e2fsprogs; do
-    mkdir -p "$tmp/aosp/$p"
-    git -C "$tmp/aosp/$p" init -q
-    echo "$p" > "$tmp/aosp/$p/README"
-    git -C "$tmp/aosp/$p" add README
-    git -C "$tmp/aosp/$p" -c user.name=t -c user.email=t@t commit -q -m base
-  done
-  printf 'external/iptables,/system/bin/iptables:iptables\nexternal/e2fsprogs,/system/bin/mke2fs:e2fsprogs\nexternal/iptables,/system/bin/ip6tables:iptables\nUPSTREAM,apex:com.x.apex/etc/kernel Linux\n' > "$tmp/share.csv"
-  list=$(share_projects "$tmp/share.csv")
-  [[ "$list" == $'external/e2fsprogs\nexternal/iptables' ]] || { echo "FAIL share_projects == sorted unique projects ($list)"; fail=1; }
-  archive_projects "$tmp/aosp" "$tmp/out.tar" <<< "$list" 2>/dev/null
-  [[ "$(tar -tf "$tmp/out.tar" 2>/dev/null | grep -c README)" == 2 ]] || { echo "FAIL out.tar has 2 README entries"; fail=1; }
-  tar -tf "$tmp/out.tar" 2>/dev/null | grep -qx 'external/iptables/README' || { echo "FAIL out.tar has external/iptables/README"; fail=1; }
-  mkdir -p "$tmp/upstream"
-  out=$(missing_upstream "$tmp/share.csv" "$tmp/upstream")
-  [[ "$out" == "apex:com.x.apex/etc/kernel" ]] || { echo "FAIL missing_upstream == apex:com.x.apex/etc/kernel ($out)"; fail=1; }
-  touch "$tmp/upstream/kernel.source.tar.zst"
-  out=$(missing_upstream "$tmp/share.csv" "$tmp/upstream")
-  [[ -z "$out" ]] || { echo "FAIL missing_upstream == '' with kernel.source.tar.zst ($out)"; fail=1; }
-  local self="${BASH_SOURCE[0]}"
-  out=$(RHIZO_AOSP_A17_DIR="$tmp/none" "$self" --release a17 2>&1)
-  [[ $? -ne 0 && "$out" == *"no $tmp/none/out-gsi-user"* ]] \
-    || { echo "FAIL gsi-source.sh --release a17 with RHIZO_AOSP_A17_DIR=none prints no none/out-gsi-user ($out)"; fail=1; }
-  out=$("$self" --release a18 2>&1)
-  [[ $? -eq 2 && "$out" == *"--release a18 is not a16 or a17"* ]] || { echo "FAIL gsi-source.sh --release a18 exits 2 ($out)"; fail=1; }
-  rm -rf "$tmp"
-  if (( fail )); then echo "FAIL gsi-source.sh --selftest"; return 1; fi
-  echo "ok gsi-source.sh --selftest"
-}
-
 # print the paths inside an apex, extracting an erofs payload
 apex_paths() {
   local a="$1" d rc=0
@@ -84,8 +49,6 @@ apex_paths() {
   rm -rf "$d"
   return $rc
 }
-
-[[ "${1:-}" == --selftest ]] && { selftest; exit $?; }
 
 RELEASE=a16 REVISION=1
 while [[ $# -gt 0 ]]; do

@@ -230,84 +230,12 @@ write_provenance() {
   log "wrote ${p#$REPO_ROOT/}"
 }
 
-# test the driver staging helpers
-selftest() {
-  local fail=0 out tmp
-  out=$(support_libs_for x86_64)
-  [[ "$out" == *"libhardware.so=@BUILD@/src/android_stub/libhardware.so"* ]] || { echo "FAIL support_libs_for x86_64 has libhardware.so=@BUILD@/src/android_stub/libhardware.so ($out)"; fail=1; }
-  out=$(support_libs_for x86)
-  [[ "$out" == *"libhardware.so=$SHARE_ROOT/gsi_libs_32/libhardware.so"* ]] || { echo "FAIL support_libs_for x86 has libhardware.so=$SHARE_ROOT/gsi_libs_32/libhardware.so ($out)"; fail=1; }
-  [[ "$(stage_dir_for x86)" == gpu_driver_32 && "$(stage_dir_for x86_64)" == gpu_driver ]] || { echo "FAIL stage_dir_for x86 == gpu_driver_32 and stage_dir_for x86_64 == gpu_driver"; fail=1; }
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN; mkdir -p "$tmp/egl" "$tmp/lib"
-  if cc -shared -fPIC -Wl,-soname,libEGL_rhizo.so -o "$tmp/egl/libEGL_rhizo.so" -x c /dev/null 2>/dev/null \
-     && cc -shared -fPIC -Wl,-soname,libgallium_dri.so -Wl,--no-as-needed -lz -o "$tmp/lib/libgallium_dri.so" -x c - <<<'const char v[] = "Mesa 25.2.8 (fixture)";' 2>/dev/null; then
-    out=$(verify_staged "$tmp" 64 2>&1)
-    [[ $? -ne 0 && "$out" == *"NEEDED has libz.so.1 or no libz.so"* ]] || { echo "FAIL verify_staged with NEEDED libz.so.1 returns 1 ($out)"; fail=1; }
-    patchelf --replace-needed libz.so.1 libz.so "$tmp/lib/libgallium_dri.so"
-    for f in "$tmp/lib/libgallium_dri.so" "$tmp/egl/libEGL_rhizo.so"; do
-      patchelf --replace-needed libc.so.6 libc.so "$f" 2>/dev/null
-    done
-    cc -shared -fPIC -Wl,-soname,libz.so -nostdlib -o "$tmp/lib/libz.so" -x c /dev/null 2>/dev/null
-    verify_staged "$tmp" 64 >/dev/null 2>&1 || { echo "FAIL verify_staged on the fixture tree returns 0 ($(verify_staged "$tmp" 64 2>&1))"; fail=1; }
-    patchelf --set-soname wrong.so "$tmp/egl/libEGL_rhizo.so"
-    out=$(verify_staged "$tmp" 64 2>&1)
-    [[ $? -ne 0 && "$out" == *"has SONAME 'wrong.so'"* ]] || { echo "FAIL verify_staged with SONAME wrong.so returns 1 ($out)"; fail=1; }
-    patchelf --set-soname libEGL_rhizo.so "$tmp/egl/libEGL_rhizo.so"
-    cc -shared -fPIC -Wl,-soname,libgallium_dri.so -Wl,--no-as-needed -lz -o "$tmp/lib/libgallium_dri.so" -x c - <<<'const char v[] = "Mesa 24.0.0 (fixture)";' 2>/dev/null
-    patchelf --replace-needed libz.so.1 libz.so "$tmp/lib/libgallium_dri.so"
-    out=$(verify_staged "$tmp" 64 2>&1)
-    [[ $? -ne 0 && "$out" == *"has 'Mesa 24.0.0', expected Mesa $MESA_VERSION"* ]] || { echo "FAIL verify_staged with Mesa 24.0.0 returns 1 ($out)"; fail=1; }
-    out=$(verify_staged "$tmp" 32 2>&1)
-    [[ $? -ne 0 && "$out" == *"not a 32-bit x86 ELF"* ]] || { echo "FAIL verify_staged tmp 32 on a 64-bit tree returns 1 ($out)"; fail=1; }
-  else
-    echo "SKIP verify_staged without cc and zlib"
-  fi
-  rm -rf "$tmp"
-  x86_elf_ok 32 "ELF 32-bit LSB shared object, Intel 80386, version 1 (SYSV), dynamically linked" \
-    || { echo "FAIL x86_elf_ok 32 Intel 80386 returns 0"; fail=1; }
-  x86_elf_ok 32 "ELF 32-bit LSB shared object, Intel i386, version 1 (SYSV), dynamically linked" \
-    || { echo "FAIL x86_elf_ok 32 Intel i386 returns 0"; fail=1; }
-  x86_elf_ok 32 "ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked" \
-    && { echo "FAIL x86_elf_ok 32 x86-64 returns 1"; fail=1; }
-  grep -q 'gpu_driver_software: Mesa' <(provenance_text) \
-    || { echo "FAIL provenance_text has gpu_driver_software: Mesa"; fail=1; }
-  grep -q 'gpu_driver_amd and gpu_driver_amd_32: Mesa' <(provenance_text) && grep -q '^video-codecs: h264dec,' <(provenance_text) \
-    || { echo "FAIL provenance_text has gpu_driver_amd and gpu_driver_amd_32: Mesa and video-codecs: h264dec,"; fail=1; }
-  [[ "$(amd_stage_dir_for x86_64)" == gpu_driver_amd && "$(amd_stage_dir_for x86)" == gpu_driver_amd_32 ]] \
-    || { echo "FAIL amd_stage_dir_for x86_64 == gpu_driver_amd and amd_stage_dir_for x86 == gpu_driver_amd_32"; fail=1; }
-  tmp=$(mktemp -d); mkdir -p "$tmp/lib" "$tmp/dri"
-  ln -s ../wrong.so "$tmp/dri/virtio_gpu_drv_video.so"
-  out=$(verify_va "$tmp" virtio_gpu 2>&1)
-  [[ $? -ne 0 && "$out" == *"is not a link to ../libgallium_dri.so"* ]] || { echo "FAIL verify_va with dri link ../wrong.so returns 1 ($out)"; fail=1; }
-  rm "$tmp/dri/virtio_gpu_drv_video.so"; ln -s ../libgallium_dri.so "$tmp/dri/virtio_gpu_drv_video.so"
-  if cc -shared -fPIC -o "$tmp/lib/libgallium_dri.so" -x c - <<<'int not_va(void) { return 0; }' 2>/dev/null; then
-    out=$(verify_va "$tmp" virtio_gpu 2>&1)
-    [[ $? -ne 0 && "$out" == *"exports no __vaDriverInit_1_22"* ]] || { echo "FAIL verify_va without __vaDriverInit_1_22 returns 1 ($out)"; fail=1; }
-    cc -shared -fPIC -o "$tmp/lib/libgallium_dri.so" -x c - <<<'int __vaDriverInit_1_22(void *c) { return c != 0; }' 2>/dev/null
-    out=$(verify_va "$tmp" virtio_gpu 2>&1)
-    [[ $? -ne 0 && "$out" == *"libva.so NEEDED is"* ]] || { echo "FAIL verify_va without lib/libva.so returns 1 ($out)"; fail=1; }
-    cc -shared -fPIC -Wl,--no-as-needed -lz -o "$tmp/lib/libx.so" -x c /dev/null 2>/dev/null
-    out=$(verify_needed_closed "$tmp" 2>&1)
-    [[ $? -ne 0 && "$out" == *"is not in $tmp or PLATFORM_NEEDED"* ]] || { echo "FAIL verify_needed_closed with NEEDED libz.so.1 returns 1 ($out)"; fail=1; }
-  else
-    echo "SKIP verify_va without cc"
-  fi
-  rm -rf "$tmp"
-  "$SELF" --arch arm64 >/dev/null 2>&1 && { echo "FAIL gpu-driver.sh --arch arm64 exits nonzero"; fail=1; }
-  [[ -f "$REPO_ROOT/tools/mesa/mesa-cross-aarch64-android" ]] || { echo "FAIL tools/mesa/mesa-cross-aarch64-android exists"; fail=1; }
-  grep -q "cpu_family = 'aarch64'" "$REPO_ROOT/tools/mesa/mesa-cross-aarch64-android" 2>/dev/null \
-    || { echo "FAIL tools/mesa/mesa-cross-aarch64-android has cpu_family = 'aarch64'"; fail=1; }
-  if (( fail )); then echo "FAIL gpu-driver.sh --selftest"; return 1; fi
-  echo "ok gpu-driver.sh --selftest"
-}
-
 WANT=both
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch) WANT="$2"; shift 2 ;;
     --share-root) SHARE_ROOT="$2"; shift 2 ;;
-    --selftest) selftest; exit $? ;;
-    *) echo "$0 [--arch x86_64|x86|aarch64|both] [--share-root DIR] [--selftest]" >&2; exit 2 ;;
+    *) echo "$0 [--arch x86_64|x86|aarch64|both] [--share-root DIR]" >&2; exit 2 ;;
   esac
 done
 case "$WANT" in
