@@ -100,14 +100,14 @@ def grant(path, uid, perm=RWX):
         os.close(fd)
 
 
-def own_runtime_dir():
+def user_runtime_dir():
     """return /run/user/<getuid()>"""
     return "/run/user/%d" % os.getuid()
 
 
-def own_portal_doc():
+def user_portal_doc():
     """create /run/user/<getuid()>/doc and return the path"""
-    path = os.path.join(own_runtime_dir(), "doc")
+    path = os.path.join(user_runtime_dir(), "doc")
     try:
         os.mkdir(path, 0o700)
     except FileExistsError:
@@ -118,15 +118,15 @@ def own_portal_doc():
 def main(argv):
     """grant uid 0 access to a directory"""
     if len(argv) != 2:
-        print("%s DIR|--own-runtime-dir|--own-portal-doc" % PROG, file=sys.stderr)
+        print("%s DIR|--user-runtime-dir|--user-portal-doc" % PROG, file=sys.stderr)
         return 2
     perm, why = RWX, "rmdir"
     try:
-        if argv[1] == "--own-runtime-dir":
-            argv = [argv[0], own_runtime_dir()]
-        elif argv[1] == "--own-portal-doc":
+        if argv[1] == "--user-runtime-dir":
+            argv = [argv[0], user_runtime_dir()]
+        elif argv[1] == "--user-portal-doc":
             perm, why = X, "fusermount3"
-            argv = [argv[0], own_portal_doc()]
+            argv = [argv[0], user_portal_doc()]
         done = grant(argv[1], os.getuid(), perm)
     except (OSError, ValueError) as e:
         print("%s failed to add a uid 0 ACL entry to %s for %s (%s)" % (PROG, argv[1], why, e), file=sys.stderr)

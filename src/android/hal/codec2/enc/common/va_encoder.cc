@@ -344,12 +344,12 @@ void VaEncoderBase::Quiesce() {
 }
 
 bool VaEncoderBase::Valid(const EncPicture& pic, int slot) const {
-  auto own = [this](VASurfaceID s) { return s != VA_INVALID_SURFACE && (s == recon_[0] || s == recon_[1]); };
+  auto is_recon = [this](VASurfaceID s) { return s != VA_INVALID_SURFACE && (s == recon_[0] || s == recon_[1]); };
   const char* why = nullptr;
   if (pic.input == VA_INVALID_SURFACE) why = "no input surface";
   else if (pic.input == recon_[0] || pic.input == recon_[1]) why = "pic.input in recon_";
-  else if (!own(pic.recon)) why = "pic.recon not in recon_";
-  else if (!pic.idr && (!own(pic.ref) || pic.ref == pic.recon)) why = "pic.ref not in recon_ or pic.ref == pic.recon";
+  else if (!is_recon(pic.recon)) why = "pic.recon not in recon_";
+  else if (!pic.idr && (!is_recon(pic.ref) || pic.ref == pic.recon)) why = "pic.ref not in recon_ or pic.ref == pic.recon";
   else if (pic.idr && pic.ref != VA_INVALID_SURFACE) why = "pic.idr with pic.ref != VA_INVALID_SURFACE";
   else if (slot < 0 || slot >= kPipelineDepth || coded_[slot] == VA_INVALID_ID) why = "no coded buffer";
   if (why) EncLog("failed to submit the picture of tag %llu (%s)", static_cast<unsigned long long>(pic.tag), why);

@@ -98,11 +98,11 @@ needed_sorted() { readelf -dW "$1" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\
 
 # check the staged ELFs' library dependencies
 verify_needed_closed() {
-  local dir="$1" f n own
-  own=" $PLATFORM_NEEDED $(cd "$dir" && ls lib egl 2>/dev/null | tr '\n' ' ') "
+  local dir="$1" f n available
+  available=" $PLATFORM_NEEDED $(cd "$dir" && ls lib egl 2>/dev/null | tr '\n' ' ') "
   while IFS= read -r -d '' f; do
     for n in $(needed_sorted "$f"); do
-      [[ "$own" == *" $n "* ]] || { log "${f#"$dir"/} NEEDED $n is not in $dir or PLATFORM_NEEDED ($PLATFORM_NEEDED)"; return 1; }
+      [[ "$available" == *" $n "* ]] || { log "${f#"$dir"/} NEEDED $n is not in $dir or PLATFORM_NEEDED ($PLATFORM_NEEDED)"; return 1; }
     done
   done < <(find "$dir" -type f -name '*.so' -print0)
 }

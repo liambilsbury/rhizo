@@ -1252,7 +1252,7 @@ class Daemon:
 
     def sandbox_init_pids(self):
         """return the host pid of each sandbox init"""
-        own = self.view.ns_ino(os.getpid())
+        self_ino = self.view.ns_ino(os.getpid())
         wanted = {c.ns_ino for c in self.connections.values() if c.ns_ino is not None}
         if self.sandbox_ns_ino is not None:
             wanted.add(self.sandbox_ns_ino)
@@ -1261,7 +1261,7 @@ class Daemon:
             if self.view.nspid_last(pid) != 1:
                 continue
             ino = self.view.ns_ino(pid)
-            if ino is not None and ino != own and (ino in wanted or self.is_sandbox_init(pid)):
+            if ino is not None and ino != self_ino and (ino in wanted or self.is_sandbox_init(pid)):
                 found[ino] = pid
         return found
 
@@ -3378,9 +3378,9 @@ def _selftest_peer_check(cases):
             closed = True
         client.close()
         listener.close()
-        own = "refused peer pid=%d " % os.getpid()
+        prefix = "refused peer pid=%d " % os.getpid()
         _case(cases, "accept() of a peer whose context is not %s closes the connection and records refused peer" % REQUIRED_PEER_CTX,
-              not d.connections and closed and any(r.startswith(own) for r in d.refusals.snapshot()),
+              not d.connections and closed and any(r.startswith(prefix) for r in d.refusals.snapshot()),
               "connections=%r closed=%r refusals=%r" % (d.connections, closed, d.refusals.snapshot()))
         n = Daemon(os.path.join(tmp, "rtd-ns"), os.path.join(tmp, "status-ns.json"), 25, selinux_mode="namespace")
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -3398,7 +3398,7 @@ def _selftest_peer_check(cases):
         listener.close()
         _case(cases, "namespace-mode accept() of a host peer closes the connection with why=not-in-a-sandbox-pid-namespace",
               not n.connections and closed
-              and any(r.startswith(own) and r.endswith("why=not-in-a-sandbox-pid-namespace") for r in n.refusals.snapshot()),
+              and any(r.startswith(prefix) and r.endswith("why=not-in-a-sandbox-pid-namespace") for r in n.refusals.snapshot()),
               "connections=%r closed=%r refusals=%r" % (n.connections, closed, n.refusals.snapshot()))
 
 
@@ -3406,9 +3406,9 @@ def _selftest_namespace_peer(cases):
     """test the namespace-mode sandbox init and power HAL peer checks"""
     import tempfile
     hal = (37, 452115)
-    own = os.getpid()
+    self_pid = os.getpid()
     procs = {
-        own: {"ns_ino": 1, "nspid_last": own},
+        self_pid: {"ns_ino": 1, "nspid_last": self_pid},
         10: {"ns_ino": 701, "nspid_last": 1, "cmdline": ANDROID_INIT_ARGV + [b""], "cgroup": "/rhizo/init",
              "ctx": "kernel", "root_files": {POWER_HAL_PATH: hal}},
         20: {"ns_ino": 701, "nspid_last": 116, "uid": AID_SYSTEM, "exe": hal},
@@ -5141,7 +5141,7 @@ def run_selftest_root():
     arec("child in CLONE_NEWPID writes ready with a second thread tid", True)
 
     view = RealProcView()
-    own_ino = view.ns_ino(os.getpid())
+    self_ino = view.ns_ino(os.getpid())
     host_ns_ino = None
     grandchild_host = None
     deadline = time.monotonic() + 2.0
@@ -5149,7 +5149,7 @@ def run_selftest_root():
         for pid in view.pids():
             ppid = view._status_field(pid, "PPid")
             ino = view.ns_ino(pid)
-            if ppid and int(ppid[0]) == child and ino is not None and ino != own_ino:
+            if ppid and int(ppid[0]) == child and ino is not None and ino != self_ino:
                 host_ns_ino, grandchild_host = ino, pid
                 break
     host_tgid = translate_tgid(view, host_ns_ino, ns_pid) if grandchild_host else None

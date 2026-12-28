@@ -653,9 +653,9 @@ def beside(*parts):
 def release_hal_bin(gfx_src, name, release=None, exists=os.path.exists):
     """return the HAL binary path for name and release"""
     if (RHIZO_RELEASE if release is None else release) == "a15" and name == "rhizo-power-service":
-        own = beside("rel", "a15", "rhizo-power-service")
-        if exists(own):
-            return own
+        a15_bin = beside("rel", "a15", "rhizo-power-service")
+        if exists(a15_bin):
+            return a15_bin
     return os.path.join(gfx_src, name)
 
 
@@ -1082,7 +1082,7 @@ def stage_bulk(src, dst, mode):
     record_prepare_input(src, dst)
 
 
-def own_domain():
+def current_domain():
     """return /proc/self/attr/current"""
     try:
         with open("/proc/self/attr/current") as f:

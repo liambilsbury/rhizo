@@ -200,7 +200,7 @@ def clear_selinuxfs_mounts(target):
             break
 
 
-def mount_own_selinuxfs(target):
+def mount_selinuxfs(target):
     """mount the selinuxfs of the current SELinux namespace at target"""
     os.makedirs(target, exist_ok=True)
     clear_selinuxfs_mounts(target)
@@ -621,8 +621,8 @@ def _flip(mntns_fd, enforce_fd, writer, t0):
 
 
 def current_context():
-    """return own_context() as text"""
-    return own_context().decode(errors="replace")
+    """return current_context_bytes() as text"""
+    return current_context_bytes().decode(errors="replace")
 
 
 def _relabel_after_load(newroot, staged, mntns_fd, write_primer_script, attr_reader=current_context, sleep=time.sleep,
@@ -728,11 +728,11 @@ def namespace_is_host(host_selinuxfs_dev):
     """return whether the current selinuxfs st_dev is host_selinuxfs_dev"""
     if not isinstance(host_selinuxfs_dev, int) or host_selinuxfs_dev <= 0:
         raise OSError(errno.EINVAL, f"invalid host selinuxfs device number {host_selinuxfs_dev!r}")
-    own = selinuxfs_mount_fd()
+    fd = selinuxfs_mount_fd()
     try:
-        return os.fstat(own).st_dev == host_selinuxfs_dev
+        return os.fstat(fd).st_dev == host_selinuxfs_dev
     finally:
-        os.close(own)
+        os.close(fd)
 
 
 def _refuse_verb(done_fd, reason, detail):
@@ -1086,7 +1086,7 @@ def _lsm_ctx(context):
     return struct.pack("<QQQQ", LSM_ID_SELINUX, 0, 32 + len(ctx), len(ctx)) + ctx
 
 
-def own_context():
+def current_context_bytes():
     """return the lsm_get_self_attr SELinux context"""
     buf = ctypes.create_string_buffer(LABEL_REQUEST_MAX)
     size = ctypes.c_uint32(LABEL_REQUEST_MAX)
@@ -1115,7 +1115,7 @@ def enter_helper_domain(request, context):
                      ctypes.c_long(ctypes.sizeof(request)), ctypes.c_long(0)) != 0:
         return f"setcon:{ctypes.get_errno()}"
     try:
-        got = own_context()
+        got = current_context_bytes()
     except OSError as e:
         return f"setcon-readback:errno-{e.errno}"
     if got != context:
@@ -1341,7 +1341,7 @@ def begin_handoff_namespace(view_fd, done_w, env, launcher_path, python, host_se
     if not state()["unshared"]:
         unshare_namespace(state_file=None)
     kmsg("RHIZO_MARKER selinuxns=unshared path=handoff")
-    mount_own_selinuxfs("/sys/fs/selinux")
+    mount_selinuxfs("/sys/fs/selinux")
     if not bind_decoy_enforce("/sys/fs/selinux/enforce", DECOY_SCRATCH):
         kmsg("RHIZO_MARKER selinuxns=refused reason=decoy-bind-failed")
         os._exit(1)

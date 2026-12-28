@@ -258,7 +258,7 @@ configured_selinux_mode() {
 }
 # return whether a host-mode install mark exists
 host_mode_install_found() {
-  local kind own m
+  local kind tokens m
   grep -qxE 'pacman-downloaduser|login-defs-tty|host-mode-links' "$INSTALL_RECORD" 2>/dev/null && return 0
   if [[ -e "$SELINUX_MODE_FILE" ]]; then
     if m=$(cat "$SELINUX_MODE_FILE"); then
@@ -268,8 +268,8 @@ host_mode_install_found() {
     fi
   fi
   kind=$(bootloader_kind 2>/dev/null) || return 1
-  own=$(bootloader_own_tokens "$kind" 2>/dev/null) || return 1
-  grep -qxE 'enforcing=0|security=selinux|lsm=.*' <<<"$own"
+  tokens=$(bootloader_rhizo_tokens "$kind" 2>/dev/null) || return 1
+  grep -qxE 'enforcing=0|security=selinux|lsm=.*' <<<"$tokens"
 }
 # undo the host-wide edits of a host-mode install
 leave_host_mode() {
@@ -1870,18 +1870,18 @@ bootloader_unread() {
 }
 # check the bootloader for rhizo cmdline tokens
 check_bootloader() {
-  local kind own gen missing over rtok eff src why=""
+  local kind tokens gen missing over rtok eff src why=""
   kind=$(bootloader_kind 2>&1) || { bootloader_unread $? "$kind"; return; }
-  own=$(bootloader_own_tokens "$kind" 2>&1) || { bootloader_unread $? "$own"; return; }
-  if [[ -z "$own" ]]; then
+  tokens=$(bootloader_rhizo_tokens "$kind" 2>&1) || { bootloader_unread $? "$tokens"; return; }
+  if [[ -z "$tokens" ]]; then
     report bootloader warn "no rhizo cmdline token in the bootloader config"
     return
   fi
   gen=$(bootloader_generated "$kind" 2>&1) || { bootloader_unread $? "$gen"; return; }
-  missing=$(bootloader_missing "$kind" "${own//$'\n'/ }" 2>&1) || { bootloader_unread $? "$missing"; return; }
+  missing=$(bootloader_missing "$kind" "${tokens//$'\n'/ }" 2>&1) || { bootloader_unread $? "$missing"; return; }
   if [[ -n "$missing" ]]; then report bootloader warn "$kind $gen has no$missing"; return; fi
   if [[ "$(host_flavor)" != ubuntu ]]; then
-    over=$(bootloader_overridden "$kind" "${own//$'\n'/ }" 2>&1) || { bootloader_unread $? "$over"; return; }
+    over=$(bootloader_overridden "$kind" "${tokens//$'\n'/ }" 2>&1) || { bootloader_unread $? "$over"; return; }
     while read -r rtok eff; do
       [[ -n "$rtok" ]] || continue
       src=$(bootloader_token_source "$kind" "$eff" 2>&1) || { bootloader_unread $? "$src"; return; }

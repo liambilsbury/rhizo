@@ -1,6 +1,6 @@
 # name (var/share/<name> or toolchain/<name>)	build command	sources hashed into the stamp	set (payload|test)	built after (rows or -)
-toolchain/gen	tools/build/toolchain/regen-aidl-glue.sh	tools/build/toolchain/regen-aidl-glue.sh tools/build/toolchain/own-output-lib.sh tools/fetch/build-inputs.sh	payload	-
-toolchain/wayland-android	tools/build/toolchain/wayland-android.sh	tools/build/toolchain/wayland-android.sh tools/build/toolchain/own-output-lib.sh tools/mesa tools/fetch/build-inputs.sh	payload	gsi_libs
+toolchain/gen	tools/build/toolchain/regen-aidl-glue.sh	tools/build/toolchain/regen-aidl-glue.sh tools/build/toolchain/check-output-dirs.sh tools/fetch/build-inputs.sh	payload	-
+toolchain/wayland-android	tools/build/toolchain/wayland-android.sh	tools/build/toolchain/wayland-android.sh tools/build/toolchain/check-output-dirs.sh tools/mesa tools/fetch/build-inputs.sh	payload	gsi_libs
 toolchain/llvm-android	tools/build/toolchain/llvm-android.sh	tools/build/toolchain/llvm-android.sh tools/fetch/build-inputs.sh	payload	-
 aapt2	tools/build/toolchain/aapt2.sh	tools/build/toolchain/aapt2.sh tools/fetch/build-inputs.sh	payload	-
 aapt2.PROVENANCE	tools/build/toolchain/aapt2.sh	tools/build/toolchain/aapt2.sh tools/fetch/build-inputs.sh	payload	-

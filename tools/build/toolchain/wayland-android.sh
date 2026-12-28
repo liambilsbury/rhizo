@@ -4,7 +4,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$SELF")" || exit
 source ../../env.sh
-source ./own-output-lib.sh
+source ./check-output-dirs.sh
 REPO_ROOT="$(cd "$(dirname "$SELF")/../../.." && pwd)"
 CACHE="${RHIZO_INPUT_CACHE:-$HOME/.cache/rhizo/inputs}"
 NDK="$REPO_ROOT/toolchain/ndk_extract/android-ndk-r27c"
@@ -43,7 +43,7 @@ build_all() {
     GSI_LIBS_DIR="$VAR_DIR/share/gsi_libs"
     TARGET_DESC="x86_64-linux-android"
   fi
-  own_output "$(dirname "$OUT")" "$OBJ_DIR" || return 1
+  check_output_dirs "$(dirname "$OUT")" "$OBJ_DIR" || return 1
   [[ -x "$CC" ]] || { log "no $CC"; return 1; }
   need_input wayland "wayland-$WAYLAND_VERSION.tar.xz" || return 1
   need_input libffi "libffi-$LIBFFI_VERSION.tar.gz" || return 1
@@ -112,11 +112,11 @@ selftest() {
   done
   grep -q -- '--aidl wayland' "$REPO_ROOT/tools/build/hal/composer.sh" || { echo "FAIL tools/build/hal/composer.sh has --aidl wayland"; fail=1; }
   tmp=$(mktemp -d) || return 1
-  mkdir -p "$tmp/main/toolchain/out/gen" "$tmp/wt/own/out/gen"
+  mkdir -p "$tmp/main/toolchain/out/gen" "$tmp/wt/inside/out/gen"
   ln -s "$tmp/main/toolchain" "$tmp/wt/toolchain"
-  out=$(REPO_ROOT="$tmp/wt" own_output "$tmp/wt/toolchain" "$tmp/wt/toolchain/out/gen" 2>&1)
-  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL own_output with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
-  REPO_ROOT="$tmp/wt" own_output "$tmp/wt/own" "$tmp/wt/own/out/gen" >/dev/null 2>&1 || { echo "FAIL own_output wt/own wt/own/out/gen returns 0"; fail=1; }
+  out=$(REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/toolchain" "$tmp/wt/toolchain/out/gen" 2>&1)
+  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL check_output_dirs with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
+  REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/inside" "$tmp/wt/inside/out/gen" >/dev/null 2>&1 || { echo "FAIL check_output_dirs wt/inside wt/inside/out/gen returns 0"; fail=1; }
   rm -rf "$tmp"
   out=$(CACHE=/nonexistent need_input wayland "wayland-$WAYLAND_VERSION.tar.xz" 2>&1)
   [[ $? -ne 0 && "$out" == *"no /nonexistent/wayland/wayland-$WAYLAND_VERSION.tar.xz"* ]] || { echo "FAIL need_input with CACHE=/nonexistent prints no /nonexistent/wayland/wayland-$WAYLAND_VERSION.tar.xz ($out)"; fail=1; }

@@ -83,8 +83,8 @@ def selftest():
         """join lines into a byte buffer with newlines"""
         return b"".join(line + b"\n" for line in lines)
 
-    own = ring(b"RHIZO_MARKER launch_start sandbox=2",
-               b"RHIZO_MARKER sys.boot_completed=1 sandbox=2")
+    launch = ring(b"RHIZO_MARKER launch_start sandbox=2",
+                  b"RHIZO_MARKER sys.boot_completed=1 sandbox=2")
     sibling = ring(b"RHIZO_MARKER launch_start sandbox=0",
                    b"RHIZO_MARKER sys.boot_completed=1 sandbox=0")
     interleaved = ring(b"RHIZO_MARKER launch_start sandbox=2",
@@ -99,12 +99,12 @@ def selftest():
                   b"RHIZO_MARKER sys.boot_completed=1")
 
     cases = [
-        ("scan(own, two_a, two_d)",
-         scan(own, two_a, two_d)),
+        ("scan(launch, two_a, two_d)",
+         scan(launch, two_a, two_d)),
         ("not scan(sibling, two_a, two_d)",
          not scan(sibling, two_a, two_d)),
-        ("scan(sibling + own, zero_a, zero_d)",
-         scan(sibling + own, zero_a, zero_d)),
+        ("scan(sibling + launch, zero_a, zero_d)",
+         scan(sibling + launch, zero_a, zero_d)),
         ("not scan(interleaved, two_a, two_d)",
          not scan(interleaved, two_a, two_d)),
         ("scan(interleaved, zero_a, zero_d)",

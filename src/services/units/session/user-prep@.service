@@ -7,5 +7,5 @@ Type=oneshot
 User=%i
 ExecStart=-+/usr/lib/rhizo/install/bootstrap/user-cgroup-reset.sh %i
 ExecStart=-/usr/lib/rhizo/install/bootstrap/skel-fill.sh
-ExecStart=/usr/bin/python3 /usr/lib/rhizo/install/bootstrap/rundir-root.py --own-runtime-dir
-ExecStart=/usr/bin/python3 /usr/lib/rhizo/install/bootstrap/rundir-root.py --own-portal-doc
+ExecStart=/usr/bin/python3 /usr/lib/rhizo/install/bootstrap/rundir-root.py --user-runtime-dir
+ExecStart=/usr/bin/python3 /usr/lib/rhizo/install/bootstrap/rundir-root.py --user-portal-doc

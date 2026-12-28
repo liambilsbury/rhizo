@@ -1663,8 +1663,8 @@ def sync_package(be, dest, pkg, deadline_s=PACKAGE_MAP_DEADLINE_S, claims_path=C
         if entry is None:
             return False
         ok = ensure_generic_icon(be, dest, work)
-        own = {k: v for k, v in winners.items() if v == pkg}
-        defaults = host_defaults(own, {pkg}, capabilities.policy_or_deny(log=log), log)
+        pkg_defaults = {k: v for k, v in winners.items() if v == pkg}
+        defaults = host_defaults(pkg_defaults, {pkg}, capabilities.policy_or_deny(log=log), log)
         if not write_defaults(be, dest, work, defaults, {f"rhizo-{pkg}.desktop"}, claims_path, probed_at):
             log(f"  failed to merge the {pkg} defaults into {dest.mimeapps}")
             ok = False

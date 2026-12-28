@@ -126,10 +126,10 @@ echo "$(date +%s.%N) event=stage pid=$$ name=audio-assign" >> "$LAUNCH_LOG"
 exec 9>"$LOCK"
 flock 9
 
-own_logid=""
-own_cid=""
+prev_logid=""
+prev_cid=""
 if [ -z "${RHIZO_REUSE_DISPLAY:-}" ]; then
-  own=$(awk -v p=" pkg=$PKG " -v i=" init=$INIT " '
+  prev=$(awk -v p=" pkg=$PKG " -v i=" init=$INIT " '
     index(" " $0 " ", " event=am_start_return ") && index(" " $0 " ", p) && index(" " $0 " ", i) {
       d = ""; c = ""
       for (n = 1; n <= NF; n++) {
@@ -139,9 +139,9 @@ if [ -z "${RHIZO_REUSE_DISPLAY:-}" ]; then
       if (d != "" && c != "") last = d " " c
     }
     END { print last }' "$LAUNCH_LOG" 2>/dev/null || true)
-  if [ -n "$own" ]; then
-    own_logid=${own% *}
-    own_cid=${own#* }
+  if [ -n "$prev" ]; then
+    prev_logid=${prev% *}
+    prev_cid=${prev#* }
   fi
 fi
 
@@ -149,7 +149,7 @@ pool_logid=""
 pool_display_id=""
 pool_miss=""
 pool_peeked=""
-if [ -z "${RHIZO_REUSE_DISPLAY:-}" ] && [ -n "$own_logid" ]; then
+if [ -z "${RHIZO_REUSE_DISPLAY:-}" ] && [ -n "$prev_logid" ]; then
   pool_line=$(cat /run/rhizo-display-pool/ready 2>/dev/null || true)
   pool_logid=$(printf '%s\n' "$pool_line" | sed -n 's/.*logid=\([0-9]*\).*/\1/p')
   pool_display_id=$(printf '%s\n' "$pool_line" | sed -n 's/.* id=\([0-9]*\).*/\1/p')
@@ -248,7 +248,7 @@ activation_token_arg() {
   printf '%s' "$XDG_ACTIVATION_TOKEN"
 }
 activation_arg=$(activation_token_arg)
-out=$(ash_inline "sh /system_ext/bin/rhizo-launch-app.sh $PKG $ACT $DISP_W $DISP_H '$bus' '$map_b64' '${RHIZO_REUSE_DISPLAY:-$own_logid}' '$pool_logid' '$pool_display_id' '$ident_appid_b64' '$ident_title_b64' '$view_uri_b64' '$view_mime_b64' '$on_top_deadline' '$activation_arg' '$own_cid'" "$GUEST_CALL_TIMEOUT_S")
+out=$(ash_inline "sh /system_ext/bin/rhizo-launch-app.sh $PKG $ACT $DISP_W $DISP_H '$bus' '$map_b64' '${RHIZO_REUSE_DISPLAY:-$prev_logid}' '$pool_logid' '$pool_display_id' '$ident_appid_b64' '$ident_title_b64' '$view_uri_b64' '$view_mime_b64' '$on_top_deadline' '$activation_arg' '$prev_cid'" "$GUEST_CALL_TIMEOUT_S")
 
 if [ -n "$pool_miss" ] && [ -d /run/rhizo-display-pool ] \
    && printf '%s\n' "$out" | grep -q '^stage=display-add '; then

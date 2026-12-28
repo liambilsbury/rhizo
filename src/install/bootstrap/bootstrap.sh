@@ -534,8 +534,8 @@ lines_without() {
 umask 022
 if [[ "$BL_KIND" != grub-dropin ]]; then
   BEFORE=$(bootloader_cmdline_tokens "$BL_KIND") || die "failed to read the cmdlines in $GRUBCFG"
-  OWN_TOKENS=$(bootloader_own_tokens "$BL_KIND") || die "failed to read the rhizo tokens in $DROPIN"
-  BEFORE=$(lines_without "$BEFORE" "$OWN_TOKENS")
+  RHIZO_TOKENS=$(bootloader_rhizo_tokens "$BL_KIND") || die "failed to read the rhizo tokens in $DROPIN"
+  BEFORE=$(lines_without "$BEFORE" "$RHIZO_TOKENS")
 fi
 bootloader_write "$BL_KIND" "$ALL_TOKENS" || die "failed to write $DROPIN"
 log "wrote $DROPIN"

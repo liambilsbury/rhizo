@@ -4,7 +4,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$SELF")" || exit
 source ../../env.sh
-source ./own-output-lib.sh
+source ./check-output-dirs.sh
 REPO_ROOT="$(cd "$(dirname "$SELF")/../../.." && pwd)"
 AOSP="$REPO_ROOT/aosp-android16-qpr2"
 TC="$REPO_ROOT/toolchain"
@@ -168,9 +168,9 @@ selftest() {
   [[ $? -ne 0 && "$out" == *"no frozen dump"* ]] || { echo "FAIL assert_hash health without a dump returns 1 ($out)"; fail=1; }
   mkdir -p "$tmp/main/toolchain/gen" "$tmp/wt"
   ln -s "$tmp/main/toolchain" "$tmp/wt/toolchain"
-  out=$(REPO_ROOT="$tmp/wt" own_output "$tmp/wt/toolchain" "$tmp/wt/toolchain/gen" 2>&1)
-  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL own_output with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
-  REPO_ROOT="$tmp/main" own_output "$tmp/main/toolchain" "$tmp/main/toolchain/gen" >/dev/null 2>&1 || { echo "FAIL own_output main/toolchain main/toolchain/gen returns 0"; fail=1; }
+  out=$(REPO_ROOT="$tmp/wt" check_output_dirs "$tmp/wt/toolchain" "$tmp/wt/toolchain/gen" 2>&1)
+  [[ $? -ne 0 && "$out" == *"toolchain resolves to $tmp/main/toolchain"*"through the link toolchain" ]] || { echo "FAIL check_output_dirs with toolchain -> main/toolchain returns 1 ($out)"; fail=1; }
+  REPO_ROOT="$tmp/main" check_output_dirs "$tmp/main/toolchain" "$tmp/main/toolchain/gen" >/dev/null 2>&1 || { echo "FAIL check_output_dirs main/toolchain main/toolchain/gen returns 0"; fail=1; }
   rm -rf "$tmp"
   if [[ -d "$AOSP/hardware/interfaces" ]]; then
     for g in "${GENS[@]}"; do assert_hash "$g" >/dev/null 2>&1 || { echo "FAIL assert_hash $g returns 0"; fail=1; }; done
@@ -188,7 +188,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ ${#ONLY[@]} -gt 0 ]] || ONLY=("${GENS[@]}")
-own_output "$TC" "$TC/gen" "$TC/gen_a15" "$TC/gfx_aidl_src" "$TC/out" || exit 1
+check_output_dirs "$TC" "$TC/gen" "$TC/gen_a15" "$TC/gfx_aidl_src" "$TC/out" || exit 1
 [[ -d "$AOSP/hardware/interfaces" ]] || { log "no $AOSP/hardware/interfaces"; exit 1; }
 ensure_aidl || exit 1
 for g in "${ONLY[@]}"; do

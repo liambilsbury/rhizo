@@ -61,7 +61,7 @@ check_tree_clean() {
 }
 
 # print the digests of the certificates and AVB public keys in a keys dir
-own_key_digests() {
+key_digests() {
   local keys="$1" k t
   for k in "$keys"/*.x509.pem; do
     [[ -f "$k" ]] && echo "cert $(openssl x509 -in "$k" -outform DER | sha256sum | cut -d' ' -f1)"
@@ -104,7 +104,7 @@ signer_digests() {
 
 # check that the apks, apexes and capexes are signed with the keys in $2
 check_signed_files() {
-  local dir="$1" own="$2" presigned="${3:-/dev/null}" f d digests bad_n=0 n=0
+  local dir="$1" keys_file="$2" presigned="${3:-/dev/null}" f d digests bad_n=0 n=0
   while IFS= read -r -d '' f; do
     if grep -qxF "${f##*/}" "$presigned"; then
       log "${f#"$dir"/} is PRESIGNED"
@@ -121,12 +121,12 @@ check_signed_files() {
       bad_n=$((bad_n + 1)); continue
     fi
     while read -r d; do
-      grep -qxF "$d" "$own" && continue
-      log "${f#"$dir"/} signer $d is not in $own"
+      grep -qxF "$d" "$keys_file" && continue
+      log "${f#"$dir"/} signer $d is not in $keys_file"
       bad_n=$((bad_n + 1))
     done <<< "$digests"
   done < <(find "$dir" -type f \( -name '*.apk' -o -name '*.apex' -o -name '*.capex' \) -print0)
-  log "checked $n signed files, $bad_n with keys not in $own"
+  log "checked $n signed files, $bad_n with keys not in $keys_file"
   (( n > 0 && bad_n == 0 ))
 }
 
@@ -220,12 +220,12 @@ selftest() {
   # shellcheck disable=SC2016
   printf '#!/bin/bash\ncase "$1" in extract_public_key) sha1sum < "$3" | cut -c1-8 > "$5" ;; info_image) echo "Public key (sha1): $(cat "$3.key")" ;; esac\n' > "$tmp/avbtool"
   chmod +x "$tmp/avbtool"
-  local own_cert own_avb
-  own_cert=$(openssl x509 -in "$tmp/keys/platform.x509.pem" -outform DER | sha256sum | cut -d' ' -f1)
-  own_avb=$(sha1sum < "$tmp/keys/com.x.pem" | cut -c1-8 | sha1sum | cut -d' ' -f1)
-  AVBTOOL="$tmp/avbtool" own_key_digests "$tmp/keys" > "$tmp/own" 2>/dev/null
-  grep -qx "cert $own_cert" "$tmp/own" || { echo "FAIL own_key_digests has cert $own_cert"; fail=1; }
-  grep -qx "avb $own_avb" "$tmp/own" || { echo "FAIL own_key_digests has avb $own_avb ($(cat "$tmp/own"))"; fail=1; }
+  local test_cert test_avb
+  test_cert=$(openssl x509 -in "$tmp/keys/platform.x509.pem" -outform DER | sha256sum | cut -d' ' -f1)
+  test_avb=$(sha1sum < "$tmp/keys/com.x.pem" | cut -c1-8 | sha1sum | cut -d' ' -f1)
+  AVBTOOL="$tmp/avbtool" key_digests "$tmp/keys" > "$tmp/test-keys" 2>/dev/null
+  grep -qx "cert $test_cert" "$tmp/test-keys" || { echo "FAIL key_digests has cert $test_cert"; fail=1; }
+  grep -qx "avb $test_avb" "$tmp/test-keys" || { echo "FAIL key_digests has avb $test_avb ($(cat "$tmp/test-keys"))"; fail=1; }
   printf 'name="Foo.apk" certificate="k/platform.x509.pem" private_key="k/platform.pk8"\nname="Pre.apk" certificate="PRESIGNED" private_key=""\n' > "$tmp/meta/apkcerts.txt"
   printf 'name="com.pre.apex" public_key="" private_key="" container_certificate="PRESIGNED" container_private_key="" partition="system"\n' > "$tmp/meta/apexkeys.txt"
   presigned_names "$tmp/meta" > "$tmp/pre"
@@ -238,36 +238,36 @@ selftest() {
   [[ "$out" == "cert cccc" ]] || { echo "FAIL apksigner_certs on V3.0 Signer lines == cert cccc ($out)"; fail=1; }
 
   touch "$tmp/signed/SYSTEM/app/a.apk" "$tmp/signed/SYSTEM/apex/b.apex"
-  signer_digests() { case "$1" in *a.apk) echo "cert $own_cert" ;; *b.apex) echo "cert $own_cert"; echo "avb $own_avb" ;; esac; }
-  check_signed_files "$tmp/signed" "$tmp/own" /dev/null >/dev/null 2>&1 || { echo "FAIL check_signed_files with own_cert and own_avb signers returns 0"; fail=1; }
-  signer_digests() { case "$1" in *a.apk) echo "cert ffff" ;; *b.apex) echo "cert $own_cert"; echo "avb $own_avb" ;; esac; }
-  out=$(check_signed_files "$tmp/signed" "$tmp/own" /dev/null 2>&1)
+  signer_digests() { case "$1" in *a.apk) echo "cert $test_cert" ;; *b.apex) echo "cert $test_cert"; echo "avb $test_avb" ;; esac; }
+  check_signed_files "$tmp/signed" "$tmp/test-keys" /dev/null >/dev/null 2>&1 || { echo "FAIL check_signed_files with test_cert and test_avb signers returns 0"; fail=1; }
+  signer_digests() { case "$1" in *a.apk) echo "cert ffff" ;; *b.apex) echo "cert $test_cert"; echo "avb $test_avb" ;; esac; }
+  out=$(check_signed_files "$tmp/signed" "$tmp/test-keys" /dev/null 2>&1)
   [[ $? -ne 0 && "$out" == *a.apk* && "$out" != *b.apex* ]] || { echo "FAIL check_signed_files with a.apk cert ffff returns 1 ($out)"; fail=1; }
-  signer_digests() { case "$1" in *a.apk) echo "cert $own_cert" ;; *b.apex) echo "cert $own_cert" ;; esac; }
-  out=$(check_signed_files "$tmp/signed" "$tmp/own" /dev/null 2>&1)
+  signer_digests() { case "$1" in *a.apk) echo "cert $test_cert" ;; *b.apex) echo "cert $test_cert" ;; esac; }
+  out=$(check_signed_files "$tmp/signed" "$tmp/test-keys" /dev/null 2>&1)
   [[ $? -ne 0 && "$out" == *b.apex* ]] || { echo "FAIL check_signed_files without a b.apex avb key returns 1 ($out)"; fail=1; }
-  signer_digests() { case "$1" in *a.apk) echo "cert $own_cert" ;; *b.apex) echo "cert $own_cert"; echo "avb eeee" ;; esac; }
-  out=$(check_signed_files "$tmp/signed" "$tmp/own" /dev/null 2>&1)
+  signer_digests() { case "$1" in *a.apk) echo "cert $test_cert" ;; *b.apex) echo "cert $test_cert"; echo "avb eeee" ;; esac; }
+  out=$(check_signed_files "$tmp/signed" "$tmp/test-keys" /dev/null 2>&1)
   [[ $? -ne 0 && "$out" == *b.apex* ]] || { echo "FAIL check_signed_files with b.apex avb eeee returns 1 ($out)"; fail=1; }
-  signer_digests() { case "$1" in *a.apk) echo "cert $own_cert" ;; esac; }
-  out=$(check_signed_files "$tmp/signed" "$tmp/own" /dev/null 2>&1)
+  signer_digests() { case "$1" in *a.apk) echo "cert $test_cert" ;; esac; }
+  out=$(check_signed_files "$tmp/signed" "$tmp/test-keys" /dev/null 2>&1)
   [[ $? -ne 0 && "$out" == *b.apex* ]] || { echo "FAIL check_signed_files without a b.apex signature returns 1 ($out)"; fail=1; }
   printf 'b.apex\n' > "$tmp/presigned"
-  check_signed_files "$tmp/signed" "$tmp/own" "$tmp/presigned" >/dev/null 2>&1 || { echo "FAIL check_signed_files with b.apex PRESIGNED returns 0"; fail=1; }
-  check_signed_files "$tmp/empty" "$tmp/own" /dev/null >/dev/null 2>&1 && { echo "FAIL check_signed_files on an empty tree returns 1"; fail=1; }
+  check_signed_files "$tmp/signed" "$tmp/test-keys" "$tmp/presigned" >/dev/null 2>&1 || { echo "FAIL check_signed_files with b.apex PRESIGNED returns 0"; fail=1; }
+  check_signed_files "$tmp/empty" "$tmp/test-keys" /dev/null >/dev/null 2>&1 && { echo "FAIL check_signed_files on an empty tree returns 1"; fail=1; }
   unset -f signer_digests
 
-  echo "$own_avb" > "$tmp/system.img.key"
-  AVBTOOL="$tmp/avbtool" check_image_avb "$tmp/system.img" "$tmp/own" >/dev/null 2>&1 || { echo "FAIL check_image_avb with avb $own_avb returns 0"; fail=1; }
+  echo "$test_avb" > "$tmp/system.img.key"
+  AVBTOOL="$tmp/avbtool" check_image_avb "$tmp/system.img" "$tmp/test-keys" >/dev/null 2>&1 || { echo "FAIL check_image_avb with avb $test_avb returns 0"; fail=1; }
   echo dddd > "$tmp/system.img.key"
-  AVBTOOL="$tmp/avbtool" check_image_avb "$tmp/system.img" "$tmp/own" >/dev/null 2>&1 && { echo "FAIL check_image_avb with avb dddd returns 1"; fail=1; }
+  AVBTOOL="$tmp/avbtool" check_image_avb "$tmp/system.img" "$tmp/test-keys" >/dev/null 2>&1 && { echo "FAIL check_image_avb with avb dddd returns 1"; fail=1; }
 
-  printf 'GSI_SHA[a16]="%s"\n' "$own_cert" > "$tmp/pins.sh"
-  pin_matches "$own_cert" "$tmp/pins.sh" || { echo "FAIL pin_matches own_cert pins.sh returns 0"; fail=1; }
+  printf 'GSI_SHA[a16]="%s"\n' "$test_cert" > "$tmp/pins.sh"
+  pin_matches "$test_cert" "$tmp/pins.sh" || { echo "FAIL pin_matches test_cert pins.sh returns 0"; fail=1; }
   pin_matches ffff "$tmp/pins.sh" && { echo "FAIL pin_matches ffff pins.sh returns 1"; fail=1; }
   printf 'GSI_SHA[a17]="%s"\n' ffff >> "$tmp/pins.sh"
   pin_matches ffff "$tmp/pins.sh" a17 || { echo "FAIL pin_matches ffff pins.sh a17 returns 0"; fail=1; }
-  pin_matches "$own_cert" "$tmp/pins.sh" a17 && { echo "FAIL pin_matches own_cert pins.sh a17 returns 1"; fail=1; }
+  pin_matches "$test_cert" "$tmp/pins.sh" a17 && { echo "FAIL pin_matches test_cert pins.sh a17 returns 1"; fail=1; }
 
   local root a17_id
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -405,11 +405,11 @@ if [[ "$VARIANT" == user ]]; then
     || { tail -30 "$LOG" >&2; log "sign_target_files_apks failed (log $LOG)"; exit 1; }
   unzip -q -o "$TF" META/apkcerts.txt META/apexkeys.txt -d "$STAGE" || { log "failed to extract META/apkcerts.txt and META/apexkeys.txt from $TF"; exit 1; }
   presigned_names "$STAGE/META" > "$STAGE/presigned"
-  in_aosp own_key_digests "$KEYS" > "$STAGE/own-keys"
+  in_aosp key_digests "$KEYS" > "$STAGE/signing-keys"
   TF="$STAGE/signed-target_files.zip"
   unzip -q -o "$TF" 'SYSTEM/*.apk' 'SYSTEM/*.apex' 'SYSTEM/*.capex' -d "$STAGE/signed"
   rc=$?; (( rc == 0 || rc == 11 )) || { log "unzip of the signed target-files failed with exit status $rc"; exit 1; }
-  in_aosp check_signed_files "$STAGE/signed" "$STAGE/own-keys" "$STAGE/presigned" || { log "check_signed_files failed"; exit 1; }
+  in_aosp check_signed_files "$STAGE/signed" "$STAGE/signing-keys" "$STAGE/presigned" || { log "check_signed_files failed"; exit 1; }
 fi
 
 in_aosp img_from_target_files "$TF" "$STAGE/img.zip" >> "$LOG" 2>&1 \
@@ -423,7 +423,7 @@ fi
 is_ext4_image "$STAGE/system.img" || { log "system.img is not ext4 ($(file -b "$STAGE/system.img"))"; exit 1; }
 check_posture "$STAGE/build.prop" "$VARIANT" "$PIN_ID" "$REVISION" "$STAGE/product.prop" || { log "check_posture failed for $VARIANT"; exit 1; }
 if [[ "$VARIANT" == user ]]; then
-  in_aosp check_image_avb "$STAGE/system.img" "$STAGE/own-keys" || { log "check_image_avb failed for system.img"; exit 1; }
+  in_aosp check_image_avb "$STAGE/system.img" "$STAGE/signing-keys" || { log "check_image_avb failed for system.img"; exit 1; }
 fi
 
 python3 - "$STAGE" "$BUILD_DIR/$NAME.zip" <<'PY' || exit 1

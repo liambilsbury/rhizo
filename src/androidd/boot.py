@@ -26,7 +26,7 @@ from sandbox.core import (AID_READPROC, CGROUP_INVOCATION_FILE, CGROUP_ROOT, CGR
     RHIZO_SEPOLICY_NODONTAUDIT, RHIZO_UNDER_UNIT, RHIZO_VENDOR_DIR, RUN_ROOT, SANDBOX_ID,
     SELINUXNS_RECORDS_DIR, SUPERVISOR_CGROUP, SUPERVISOR_LOG, SUPERVISOR_STATE, VETH_HOST_IF,
     WAYLAND_RUN_DIR, beside, cgroup_write, gsi_bootstrap_cmd, host_selinux_mode,
-    input_port_associations_xml, kmsg, libc, mount, own_domain, phase, route_stdio_through_pipe,
+    input_port_associations_xml, kmsg, libc, mount, current_domain, phase, route_stdio_through_pipe,
     unshare)
 from sandbox import core
 from sandbox.hals import gpu_mode_or_exit, stage_hals, stage_virtual_device, stage_aurora, stage_gapps, stage_desktop_bridge, stage_host_delay, stage_software_rro, vendor_manifest_xml, bluetooth_armed, stage_camera, network_location_armed, stage_sensors
@@ -52,9 +52,9 @@ MARKER_LAUNCH_START = re.compile(re.escape(MARKER_LAUNCH_START_TEXT.encode()) + 
 MARKER_BOOT_COMPLETED = re.compile(re.escape(MARKER_BOOT_COMPLETED_TEXT.encode()) + rb"(?![0-9])")
 
 
-def detach_own_vbmeta_loop():
+def detach_vbmeta_loop():
     """detach the vbmeta.img loop device in VBMETA_LOOP_FILE"""
-    release_own_vbmeta_loop(who="vbmeta.img")
+    release_vbmeta_loop(who="vbmeta.img")
 
 
 
@@ -2082,7 +2082,7 @@ def prepare_host_and_data():
         kmsg(f"failed to chmod /dev/kmsg 0666 ({_kmsg_mode_err})")
     require_rhizo_kernel()
     raw_unit_cgroup = None
-    _keeps_literal = keeps_literal_cgroup_root(RHIZO_RESIDENT_G, own_domain(), os.path.isdir(CGROUP_ROOT))
+    _keeps_literal = keeps_literal_cgroup_root(RHIZO_RESIDENT_G, current_domain(), os.path.isdir(CGROUP_ROOT))
     if RHIZO_RESIDENT_G and RHIZO_UNDER_UNIT and not _keeps_literal:
         kmsg(f"RHIZO_RESIDENT_G is set, keeps_literal_cgroup_root returned False for {CGROUP_ROOT}")
     if RHIZO_UNDER_UNIT and not _keeps_literal:
@@ -2133,7 +2133,7 @@ def prepare_host_and_data():
     except OSError as e:
         kmsg(f"failed to move the launcher into the launcher leaf ({e})")
     os.makedirs(f"{cgroup_root}/system", exist_ok=True)
-    detach_own_vbmeta_loop()
+    detach_vbmeta_loop()
     _run_root_why = clear_run_root()
     if _run_root_why:
         refuse_start_by_name(_run_root_why)
@@ -3945,7 +3945,7 @@ def prepare_tree_verb(dest, gpu_driver_dir=None):
     if _sandbox_is_live():
         print("PREPARE_TREE_REFUSED reason=sandbox-live")
         return 1
-    in_policy_ns = host_has_own_policy()
+    in_policy_ns = host_has_separate_policy()
     ns_policy = compiled_policy_path() if in_policy_ns else None
 
     for k in list(os.environ):
@@ -4097,7 +4097,7 @@ def compiled_policy_path():
         _sh_cp.rmtree(tmp, ignore_errors=True)
 
 
-def host_has_own_policy():
+def host_has_separate_policy():
     """return whether host_policy_state() is not none in namespace mode"""
     return not host_selinux_mode() and selinux_ns.host_policy_state() != "none"
 
@@ -4356,8 +4356,8 @@ def vbmeta_loop_identity(dev, sysblock="/sys/block"):
     return f"{dev} {seq}" if seq.isdigit() else None
 
 
-def release_own_vbmeta_loop(record=None, img=None, losetup=None, sysblock="/sys/block", log=kmsg,
-                            who="androidd-stop"):
+def release_vbmeta_loop(record=None, img=None, losetup=None, sysblock="/sys/block", log=kmsg,
+                        who="androidd-stop"):
     """detach the vbmeta.img loop in the loop record"""
     record = VBMETA_LOOP_FILE if record is None else record
     img = beside("vbmeta.img") if img is None else img
@@ -4443,7 +4443,7 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
                          sysblock="/sys/block", reach=None, domain=None,
                          vbmeta_record=VBMETA_LOOP_FILE, vbmeta_img=None):
     """unmount the instance host staging and detach the data.img loops"""
-    domain = own_domain() if domain is None else domain
+    domain = current_domain() if domain is None else domain
     if domain.startswith("u:r:kernel:"):
         log(f"{who} skipped the host staging release in domain {domain}")
         return False
@@ -4509,7 +4509,7 @@ def release_host_staging(run_root=None, data_img=None, log=kmsg, table="/proc/se
     elif left:
         holders = {d: _loop_holders(d, sysblock=sysblock) for d in left}
         log(f"{who} {data_img} is still attached at {' '.join(left)} after losetup -d (holders {holders})")
-    vbmeta_ok = vbmeta_record is None or release_own_vbmeta_loop(
+    vbmeta_ok = vbmeta_record is None or release_vbmeta_loop(
         vbmeta_record, vbmeta_img, losetup, sysblock, log, who)
     ok = not stuck and devs is not None and left == [] and vbmeta_ok
     if ok:
@@ -4691,7 +4691,7 @@ def start_queued(unit, run=subprocess.run, timeout=30):
 def stop_companion_units(sandbox_id, log, run=subprocess.run, unit=None, budget_s=COMPANION_STOP_BUDGET_S):
     """stop or restart the sandbox's companion units"""
     units = companion_stop_units(sandbox_id)
-    unit = own_service_unit() if unit is None else unit
+    unit = current_service_unit() if unit is None else unit
     deadline = time.monotonic() + budget_s
 
     def remaining():
@@ -5025,7 +5025,7 @@ PID1_ATTR = "/proc/1/attr/current"
 POLICY_LOADED_STATE = "/run/rhizo-policy-loaded"
 
 
-def own_service_unit(cgroup_file="/proc/self/cgroup"):
+def current_service_unit(cgroup_file="/proc/self/cgroup"):
     """return the innermost .service in /proc/self/cgroup"""
     try:
         with open(cgroup_file) as f:
@@ -5781,7 +5781,7 @@ def _join_and_exec_init(pid, entry, instance_id):
                     selinux_ns.begin_handoff_namespace(view_fd, done_w, relabel_env, launcher_path,
                                                             sys.executable, host_selinuxfs_dev)
                     os.close(done_w)
-                enter_sandbox_init(entry, own_proc_sys=False)
+                enter_sandbox_init(entry, set_net_sysctls=False)
             except BaseException as e:
                 print(f"exec of init failed ({e})", flush=True)
             os._exit(127)
@@ -5961,7 +5961,7 @@ def hold_pid_namespace_open(fatal_child=None):
         signal.sigwait({signal.SIGCHLD})
 
 
-def enter_sandbox_init(entry, own_proc_sys=True):
+def enter_sandbox_init(entry, set_net_sysctls=True):
     """drop caps and exec the sandbox init"""
     if not host_selinux_mode():
         _refusal = ("init-outside-namespace" if not selinux_ns.state()["unshared"] else
@@ -5972,7 +5972,7 @@ def enter_sandbox_init(entry, own_proc_sys=True):
         if not cap_pid_namespace_pid_max():
             kmsg("RHIZO_MARKER selinuxns=refused reason=pid-max-unset")
             os._exit(1)
-    if own_proc_sys:
+    if set_net_sysctls:
         setup_net_core_sysctls()
     _sup = core.input_supervisor()
     if core.uinput_filtered():
@@ -6033,7 +6033,7 @@ def _policy_only_load(slog):
         slog(f"privileged_setup() did not stage {pc}")
         return False, None, None
     if policy_is_loaded():
-        slog(f"a policy is already loaded ctx={own_domain()!r} after privileged_setup()")
+        slog(f"a policy is already loaded ctx={current_domain()!r} after privileged_setup()")
         return False, None, None
     try:
         policy_bytes = open(pc, "rb").read()
@@ -6108,7 +6108,7 @@ def _write_policy_loaded_state(digest, byte_count, loaded_by="rhizo-policy.servi
         f"release={os.environ.get('RHIZO_RELEASE', '')}\n"
         f"pid={os.getpid()}\n"
     )
-    domain = own_domain()
+    domain = current_domain()
     if policy_is_loaded() and (domain == "kernel" or domain.startswith("u:r:kernel:")):
         try:
             r = subprocess.run([sys.executable, "-I", "-c", _POLICY_STATE_WRITER,
@@ -6348,12 +6348,12 @@ def policy_only_verb():
     if RHIZO_PERMISSIVE:
         kmsg("--policy-only skipped the load with RHIZO_PERMISSIVE=1")
         return 0
-    os.environ.setdefault("RHIZO_CALLER_UNIT", own_service_unit())
-    _own_dom = own_domain()
-    if _own_dom in ("u:r:kernel:s0", "u:r:rhizo_host:s0"):
-        kmsg("--policy-only policy is already loaded ctx=%r" % _own_dom)
-    elif _own_dom != "kernel":
-        kmsg(f"context {_own_dom!r} is not kernel, u:r:kernel:s0 or u:r:rhizo_host:s0")
+    os.environ.setdefault("RHIZO_CALLER_UNIT", current_service_unit())
+    _domain = current_domain()
+    if _domain in ("u:r:kernel:s0", "u:r:rhizo_host:s0"):
+        kmsg("--policy-only policy is already loaded ctx=%r" % _domain)
+    elif _domain != "kernel":
+        kmsg(f"context {_domain!r} is not kernel, u:r:kernel:s0 or u:r:rhizo_host:s0")
         return 1
     _host_lock_fd = acquire_host_global_phase()
     if _host_lock_fd is None:
@@ -6429,7 +6429,7 @@ def acquire_host_global_phase():
         prepare_handoff_host_state()
         return host_lock_fd
     if policy_is_loaded():
-        if launcher_must_reexec(True, own_domain(), os.environ.get("RHIZO_REEXECED") == "1"):
+        if launcher_must_reexec(True, current_domain(), os.environ.get("RHIZO_REEXECED") == "1"):
             kmsg("policy is loaded and the launcher is in the kernel domain, execv into rhizo_host")
             os.close(host_lock_fd)
             os.environ["RHIZO_REEXECED"] = "1"
@@ -6537,7 +6537,7 @@ def main():
     kmsg(f"START entry={entry} pid={os.getpid()}")
     if RHIZO_UNDER_UNIT:
         core.share_run_dir(WAYLAND_RUN_DIR)
-    os.environ.setdefault("RHIZO_CALLER_UNIT", own_service_unit())
+    os.environ.setdefault("RHIZO_CALLER_UNIT", current_service_unit())
     phase("B", "launcher_start")
     core.set_write_primer_script(write_primer_script)
     mode = selinux_ns.selinux_mode()
@@ -6710,7 +6710,7 @@ def run_sandbox(entry):
             connect_notify_socket()
         # opened in the host's mount and network namespaces
         try:
-            _battery = battery.arm(core.staged_battery_source(), host_mode=host_selinux_mode(), domain=own_domain())
+            _battery = battery.arm(core.staged_battery_source(), host_mode=host_selinux_mode(), domain=current_domain())
         except Exception as _be:
             _battery = None
             kmsg(f"RHIZO_MARKER battery_relay=failed reason=arm:{_be.__class__.__name__}")

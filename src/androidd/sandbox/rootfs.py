@@ -25,7 +25,7 @@ from sandbox.core import (AID_READPROC, CLONE_NEWNS, DEVICE_STATE_LABEL, DEVICE_
     MS_REC, MS_REMOUNT, MS_SHARED, NEWROOT, PREPARED_ROOT, RHIZO_APEX_DIR_BIND,
     RHIZO_DEVICE_STATE_DIR, RHIZO_ENFORCING, RHIZO_FLAT_DIR_BINDS, RHIZO_STATE_DIR,
     RHIZO_SYSKERNEL_SUBSET, RHIZO_UNDER_UNIT, RUN_ROOT, SANDBOX_ID, SYSTEM_ADB_KEYS, beside,
-    cgroup_write, host_selinux_mode, kmsg, libc, mount, mount_setattr, product_build_prop_source, own_domain, phase, pivot_root, read_mountinfo, unshare)
+    cgroup_write, host_selinux_mode, kmsg, libc, mount, mount_setattr, product_build_prop_source, current_domain, phase, pivot_root, read_mountinfo, unshare)
 from sandbox.selinux_labels import relabel_flat_trees_now, relabel_root_objects_now
 
 
@@ -237,7 +237,7 @@ def mount_sandbox_selinuxfs(mode):
         if not selinux_ns.state()["unshared"]:
             kmsg("RHIZO_MARKER selinuxns=refused-at-mount reason=not-unshared")
             os._exit(1)
-        selinux_ns.mount_own_selinuxfs(f"{NEWROOT}/sys/fs/selinux")
+        selinux_ns.mount_selinuxfs(f"{NEWROOT}/sys/fs/selinux")
     elif mode == "host":
         mount("/sys/fs/selinux", f"{NEWROOT}/sys/fs/selinux", None, MS_BIND)
     else:
@@ -1646,7 +1646,7 @@ def _clear_left_stage(final_fd, name, final_st, ops):
     fd = _open_dir_at(final_fd, name, ops)
     try:
         if not _roots_0700(ops.fstat(fd), final_st):
-            return "left:not-roots-0700"
+            return "leftover:not-roots-0700"
         for entry in ops.listdir(fd):
             ops.unlink(entry, dir_fd=fd)
     finally:
@@ -1670,7 +1670,7 @@ def _prepare_stage_dir(stage, kind, root, ops):
         except FileNotFoundError:
             left = None
         if left is not None:
-            why = "left:not-a-directory" if not stat.S_ISDIR(left.st_mode) else _clear_left_stage(final_fd, name, final_st, ops)
+            why = "leftover:not-a-directory" if not stat.S_ISDIR(left.st_mode) else _clear_left_stage(final_fd, name, final_st, ops)
             if why:
                 return why
         ops.mkdir(name, STAGE_DIR_MODE, dir_fd=final_fd)
@@ -2362,10 +2362,10 @@ def open_label_service(sandbox_id, log=None, path=None):
 
 def coldboot_primer_spec():
     """return (path, label) for the staged nodes the primer labels"""
-    own = ("/dev/dri/renderD128", "/dev/dri/card0", "/dev/tun", "/dev/uinput")
+    skip = ("/dev/dri/renderD128", "/dev/dri/card0", "/dev/tun", "/dev/uinput")
     spec = [(DMA_HEAP_DIR[0], DMA_HEAP_DIR[2])]
     spec += [(p, v[3]) for p, v in STAGED_DEV_PERMS.items()
-             if "*" not in p and p not in INIT_RESTORECON and p not in own]
+             if "*" not in p and p not in INIT_RESTORECON and p not in skip]
     try:
         boot_id = host_boot_id()
     except OSError:
@@ -3414,8 +3414,8 @@ def data_root_label(mount_point):
 
 
 def data_unreadable_by_this_launch(mount_point):
-    """return whether own_domain() is rhizo_host and the mount_point root label is a system data label"""
-    return (own_domain() == "u:r:rhizo_host:s0"
+    """return whether current_domain() is rhizo_host and the mount_point root label is a system data label"""
+    return (current_domain() == "u:r:rhizo_host:s0"
             and data_root_label(mount_point) in ("u:object_r:system_data_root_file:s0",
                                                  "u:object_r:system_data_file:s0"))
 
@@ -3425,7 +3425,7 @@ def check_data_release_marker(mount_point, release, wipe_requested,
     """compare the /data release marker with release"""
     marker = os.path.join(mount_point, DATA_RELEASE_MARKER_NAME)
     if data_unreadable_by_this_launch(mount_point):
-        log(f"skipped {marker} with own_domain() rhizo_host and a sandbox /data label")
+        log(f"skipped {marker} with current_domain() rhizo_host and a sandbox /data label")
         log(f"RHIZO_MARKER data_release=unverifiable release={release}")
         return True
     try:
@@ -3647,7 +3647,7 @@ def migrate_keystore_for_keymint_persistence(mount_point, log=kmsg):
     """remove the keystore and LockSettings state of an old KeyMint key"""
     master_key = os.path.join(mount_point, "rhizo_keymint", "master.key")
     if data_unreadable_by_this_launch(mount_point):
-        _keymint_unverifiable(master_key, "own_domain() rhizo_host and a sandbox /data label", log)
+        _keymint_unverifiable(master_key, "current_domain() rhizo_host and a sandbox /data label", log)
         return
     try:
         generation = _keymint_key_generation(master_key)

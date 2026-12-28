@@ -1960,7 +1960,7 @@ static void answer_hello(struct client *c)
 static int header_ok(const struct rhizo_camera_msg_header *h, const char **why)
 {
     if (h->magic != RHIZO_CAMERA_MAGIC) {
-        *why = "bad magic";
+        *why = "invalid magic";
         return -1;
     }
     if (h->type != RHIZO_CAMERA_HELLO && h->type != RHIZO_CAMERA_OPEN && h->type != RHIZO_CAMERA_CLOSE) {
@@ -2708,8 +2708,8 @@ static void selftest_headers(void)
     struct rhizo_camera_msg_header h = {RHIZO_CAMERA_MAGIC, RHIZO_CAMERA_OPEN, sizeof(struct rhizo_camera_open), 0};
     expect(header_ok(&h, &why) == 0, "header_ok(RHIZO_CAMERA_OPEN) == 0");
     h.magic = 0x12345678;
-    expect(header_ok(&h, &why) < 0 && strcmp(why, "bad magic") == 0,
-           "header_ok(magic 0x12345678) < 0 && why == \"bad magic\"");
+    expect(header_ok(&h, &why) < 0 && strcmp(why, "invalid magic") == 0,
+           "header_ok(magic 0x12345678) < 0 && why == \"invalid magic\"");
     h.magic = RHIZO_CAMERA_MAGIC;
     h.type = RHIZO_CAMERA_FRAME;
     expect(header_ok(&h, &why) < 0, "header_ok(RHIZO_CAMERA_FRAME) < 0");

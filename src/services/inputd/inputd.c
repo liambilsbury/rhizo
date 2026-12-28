@@ -500,7 +500,7 @@ static void load_state(void)
 }
 
 // register a device path as owned
-static int own(const char *devpath, const char *by)
+static int claim_device(const char *devpath, const char *by)
 {
 	if (owned_index(devpath) >= 0)
 		return 0;
@@ -583,7 +583,7 @@ static int owned_now(const char *devpath)
 	struct pending_hid *p = match_hid(hid, body, (size_t)n);
 	if (!p)
 		return 0;
-	return own(hid, p->tag) == 0;
+	return claim_device(hid, p->tag) == 0;
 }
 
 // return the thread group leader of a thread
@@ -651,7 +651,7 @@ static void handle_notification(int listener)
 		} else {
 			snprintf(devpath, sizeof(devpath), "/devices/virtual/input/%s", sysname);
 			snprintf(by, sizeof(by), "uinput:pid%d", req->pid);
-			if (own(devpath, by) < 0)
+			if (claim_device(devpath, by) < 0)
 				e = ENOSPC;
 		}
 		if (e) {
@@ -698,7 +698,7 @@ static void handle_uevent(int nl)
 	    !strcmp(hid, devpath)) {
 		struct pending_hid *p = match_hid(devpath, buf, (size_t)n);
 		if (p)
-			own(devpath, p->tag);
+			claim_device(devpath, p->tag);
 	}
 }
 

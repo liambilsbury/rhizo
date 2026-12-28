@@ -4,7 +4,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$SELF")" || exit
 source ../../env.sh
-source ../toolchain/own-output-lib.sh
+source ../toolchain/check-output-dirs.sh
 REPO_ROOT="$(cd "$(dirname "$SELF")/../../.." && pwd)"
 CACHE="${RHIZO_INPUT_CACHE:-$HOME/.cache/rhizo/inputs}"
 LIBVA_VERSION=2.22.0
@@ -46,7 +46,7 @@ check_tree() {
 # build libdrm, libva and libva-drm
 build_all() {
   local work rc=0
-  own_output "$(dirname "$OUT")" || return 1
+  check_output_dirs "$(dirname "$OUT")" || return 1
   [[ -f "$CROSS_FILE" ]] || { log "no $CROSS_FILE"; return 1; }
   "$REPO_ROOT/tools/fetch/build-inputs.sh" --only libva --only libdrm --check >/dev/null 2>&1 \
     || { log "tools/fetch/build-inputs.sh --only libva --only libdrm --check failed"; return 1; }

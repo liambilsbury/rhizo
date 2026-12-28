@@ -1,8 +1,8 @@
 #!/bin/bash
-# own_output() check for toolchain output folders outside REPO_ROOT
+# check_output_dirs() check for toolchain output folders outside REPO_ROOT
 
 # return 1 for an output folder that resolves outside REPO_ROOT
-own_output() {
+check_output_dirs() {
   local top d real link
   top=$(realpath -m "$REPO_ROOT")
   for d in "$@"; do

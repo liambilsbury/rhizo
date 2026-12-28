@@ -789,7 +789,7 @@ bl_limine_entries() {
   local rc=0
   awk -v w="$1" -v mark="$BL_LIMINE_TOOL_MARK" -v mid="$2" -v tname="$3" -v pname="$4" '
     function header(l) { sub(/^[[:space:]]*/, "", l); sub(/[[:space:]]*$/, "", l); return l }
-    function close_entry() { if (own && !printed) print w " entry " path "\t"; own = 0 }
+    function close_entry() { if (in_entry && !printed) print w " entry " path "\t"; in_entry = 0 }
     NR == FNR {
       if ($0 ~ /^[[:space:]]*\/+/) {
         l = header($0); d = match(l, /[^\/]/) - 1
@@ -816,8 +816,8 @@ bl_limine_entries() {
       first = 1; printed = 0
       next
     }
-    first && NF { first = 0; own = target && node == target && !skip && header($0) == mark }
-    own && /^[[:space:]]*cmdline:/ {
+    first && NF { first = 0; in_entry = target && node == target && !skip && header($0) == mark }
+    in_entry && /^[[:space:]]*cmdline:/ {
       sub(/^[[:space:]]*cmdline:[[:space:]]*/, ""); print w " entry " path "\t" $0; printed = 1
     }
     END { close_entry(); if (!target) exit 3 }
@@ -867,7 +867,7 @@ bl_next_entries() {
       rc=0; bl_limine_entries "$f" "" "$tname" "$pname" || rc=$?
       (( rc == 3 )) || return "$rc" ;;
     sdboot)
-      out=$(bl_sdboot_own) || return
+      out=$(bl_sdboot_entry_files) || return
       [[ -n "$out" ]] || return 0
       while IFS=$'\t' read -r f k; do
         if [[ -e "$f" || -L "$f" ]] && why=$(bl_unreadable "$f"); then echo "$why" >&2; return 2; fi
@@ -879,7 +879,7 @@ bl_next_entries() {
 }
 
 # print the entry files sdboot-manage writes
-bl_sdboot_own() {
+bl_sdboot_entry_files() {
   local k kernel name pattern prefix disable why out
   local -a files=()
   if why=$(bl_unreadable "$BL_SDBOOT_ENTRIES"); then echo "$why" >&2; return 2; fi
@@ -918,7 +918,7 @@ bootloader_cmdline_tokens() {
 }
 
 # print the tokens in the rhizo config block
-bootloader_own_tokens() {
+bootloader_rhizo_tokens() {
   local file text why
   file=$(bootloader_config_file "$1") || return 1
   if why=$(bl_unreadable "$file"); then echo "$why" >&2; return 2; fi
@@ -1304,7 +1304,7 @@ bl_host_words() {
 
 # print the cmdline the host config builds
 bl_host_lines() {
-  local set words entries own f kcmd="" recovery rc
+  local set words entries entry_files f kcmd="" recovery rc
   local -a there=()
   case "$1" in
     limine)
@@ -1331,13 +1331,13 @@ bl_host_lines() {
           print ((k in line) ? line[k] : kcmd)
         }' <(printf '%s\n' "$set") <(printf '%s\n' "$entries") ;;
     sdboot)
-      own=$(bl_sdboot_own) || return
-      [[ -n "$own" ]] || return 0
+      entry_files=$(bl_sdboot_entry_files) || return
+      [[ -n "$entry_files" ]] || return 0
       words=$(bl_host_words sdboot) || return
       awk -F '\t' '
         NR == FNR { if (NF) v[$1] = v[$1] (v[$1] != "" ? " " : "") $3; next }
         { print ($2 == "fallback") ? v["LINUX_FALLBACK_OPTIONS"] : v["LINUX_OPTIONS"] }
-      ' <(printf '%s\n' "$words") <(printf '%s\n' "$own") ;;
+      ' <(printf '%s\n' "$words") <(printf '%s\n' "$entry_files") ;;
     grub-inline|grub-dropin)
       words=$(bl_host_words "$1") || return
       bl_host_sources "$1" || return
@@ -1526,7 +1526,7 @@ bl_entry_ids() {
       [[ -z "$out" ]] && return 0
       while IFS= read -r line; do line=${line%%$'\t'*}; echo "${line#* entry }"; done <<<"$out" ;;
     sdboot)
-      out=$(bl_sdboot_own) || return 1
+      out=$(bl_sdboot_entry_files) || return 1
       [[ -z "$out" ]] && return 0
       while IFS=$'\t' read -r f k; do [[ "$k" != main || ! -e "$f" ]] || echo "${f##*/}"; done <<<"$out" ;;
     grub-dropin|grub-inline) bl_grub_entry_ids ;;

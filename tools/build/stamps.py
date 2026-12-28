@@ -137,10 +137,10 @@ def manifest_after(name, root=ROOT):
 
 def row_hash(sources, after=(), share=SHARE, root=ROOT):
     """return a row's stamp value"""
-    own = source_hash(sources, root)
+    digest = source_hash(sources, root)
     if not after:
-        return own
-    h = hashlib.sha256(own.encode())
+        return digest
+    h = hashlib.sha256(digest.encode())
     for a in sorted(after):
         h.update(b"\0" + a.encode("utf-8") + b"\0")
         try:

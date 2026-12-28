@@ -156,12 +156,12 @@ def verify_problems(aosp_dir, linked, shared_stubs, llndk):
     if "(RUNPATH)" in rp or "(RPATH)" in rp:
         problems.append(("RUNPATH", f"{linked} has a RUNPATH or RPATH"))
     stubs = {os.path.basename(s): os.path.join(aosp_dir, s) for s in shared_stubs}
-    own = defined_functions(linked)
+    defined = defined_functions(linked)
     for lib in NON_CFI_SHARED:
         if lib not in stubs:
             problems.append(("NON-CFI-NO-STUB", f"the link has no {lib} stub"))
             continue
-        copied = sorted(own & {n for n, _ in dyn_syms(stubs[lib])[1]})
+        copied = sorted(defined & {n for n, _ in dyn_syms(stubs[lib])[1]})
         if copied:
             problems.append(("NON-CFI-LINKED-IN", f"{linked} defines {len(copied)} functions that {lib} "
                              f"exports ({', '.join(copied[:10])})"))

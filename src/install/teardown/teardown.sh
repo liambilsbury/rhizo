@@ -146,12 +146,12 @@ namespace_install() {
   [[ "$m" == namespace ]]
 }
 # print /proc/self/attr/current
-teardown_own_context() {
+teardown_current_context() {
   tr -d '\0' < "$TEARDOWN_ATTR_CURRENT" 2>/dev/null
 }
 # print the host-wide SELinux policy state
 teardown_host_policy_state() {
-  [[ "$(teardown_own_context)" == *:* ]] || { echo none; return 0; }
+  [[ "$(teardown_current_context)" == *:* ]] || { echo none; return 0; }
   case "$(cat "$TEARDOWN_SELINUX_ENFORCE" 2>/dev/null)" in
     0) echo permissive ;;
     1) echo enforcing ;;
@@ -160,7 +160,7 @@ teardown_host_policy_state() {
 }
 # return whether Android's policy is loaded host-wide
 teardown_android_policy_loaded() {
-  [[ "$(teardown_own_context)" == u:r:* ]]
+  [[ "$(teardown_current_context)" == u:r:* ]]
 }
 TEARDOWN_NS_INSTALL=0
 namespace_install && TEARDOWN_NS_INSTALL=1
@@ -517,9 +517,9 @@ list_cmdline_tokens() {
 
 # remove rhizo's tokens from the bootloader files
 remove_cmdline_tokens() {
-  local holders kind detected why="" file out target targets="" own
+  local holders kind detected why="" file out target targets="" tokens
   local -a members
-  local -A own_of=() target_of=()
+  local -A tokens_of=() target_of=()
   detected=$(bootloader_kind 2>&1) || { why=$detected; detected=""; }
   DETECTED_KIND=$detected REMOVED_TOKENS=""
   holders=$(bootloader_holders) \
@@ -538,9 +538,9 @@ remove_cmdline_tokens() {
     file=$(bootloader_config_file "$kind")
     [[ -z "$detected" || "$kind" == "$detected" ]] \
       || log "  rhizo tokens in $file, detected bootloader $detected"
-    own_of[$kind]=$(bootloader_own_tokens "$kind") \
+    tokens_of[$kind]=$(bootloader_rhizo_tokens "$kind") \
       || failstop "bootloader-tokens-unreadable" "failed to read the rhizo tokens in $file"
-    REMOVED_TOKENS+=" ${own_of[$kind]//$'\n'/ }"
+    REMOVED_TOKENS+=" ${tokens_of[$kind]//$'\n'/ }"
     if ! out=$(bootloader_strip "$kind" 2>&1); then
       [[ -z "$out" ]] || echo "$out" >&2
       [[ "$kind" != grub-dropin ]] || failstop "grub-dropin-rm-failed" "failed to remove $file"
@@ -550,13 +550,13 @@ remove_cmdline_tokens() {
     [[ " $targets " == *" ${target_of[$kind]} "* ]] || targets+=" ${target_of[$kind]}"
   done
   for target in $targets; do
-    members=() own=""
+    members=() tokens=""
     for kind in $holders; do
       [[ "${target_of[$kind]}" == "$target" ]] || continue
       members+=("$kind")
-      own+="${own_of[$kind]}"$'\n'
+      tokens+="${tokens_of[$kind]}"$'\n'
     done
-    regenerate_holders "$detected" "$own" "${members[@]}"
+    regenerate_holders "$detected" "$tokens" "${members[@]}"
   done
   report_stranded_tokens apply "$detected" "$targets"
 }
@@ -596,7 +596,7 @@ rhizo_tokens_carried() {
 
 # regenerate the bootloader config for the given kinds
 regenerate_holders() {
-  local detected="$1" own="$2" regen label later gen out still warning what="" kind rc=0 reported=""
+  local detected="$1" tokens="$2" regen label later gen out still warning what="" kind rc=0 reported=""
   shift 2
   for kind; do what+="${what:+ and }$(contribution "$kind")"; done
   if ! regen=$(bootloader_regenerator "$1" "$detected"); then
@@ -604,7 +604,7 @@ regenerate_holders() {
     if (( rc == 2 )); then
       echo "$gen" >&2; reported=$gen$'\n'
     else
-      rc=0; still=$(bootloader_leftover "$1" "$own") || rc=$?
+      rc=0; still=$(bootloader_leftover "$1" "$tokens") || rc=$?
     fi
     case $rc in
       0) if [[ -z "$still" ]]; then
@@ -634,7 +634,7 @@ regenerate_holders() {
   if ! gen=$(bootloader_generated "$regen" 2>&1); then
     warning="$gen"
   else
-    still=$(bootloader_leftover "$regen" "$own") || rc=$?
+    still=$(bootloader_leftover "$regen" "$tokens") || rc=$?
     case $rc in
       0) if [[ -z "$still" ]]; then
            for kind; do mark_change "$(contribution "$kind"), and regenerated $gen"; done

@@ -835,17 +835,17 @@ def selftest():
             return e.reason
 
     try:
-        own = os.path.join(work, "own.xml")
-        with open(own, "wb") as f:
+        deny = os.path.join(work, "deny.xml")
+        with open(deny, "wb") as f:
             f.write(b'<permissions><privapp-permissions package="org.example.gms">'
                     b'<deny-permission name="android.permission.Q"/></privapp-permissions></permissions>')
-        w = run(good, adds=[(own, "etc/permissions/gapps-own.xml")])
+        w = run(good, adds=[(deny, "etc/permissions/gapps-deny.xml")])
         ok = isinstance(w, Writer)
         check("isinstance(run(good, adds), Writer)", ok)
         if ok:
             files = payload_files(w.out)
             check("payload_files(w.out) == the 7 take, add and libv.so paths",
-                  files == ["etc/permissions/gapps-own.xml", "etc/permissions/gapps-perm.xml",
+                  files == ["etc/permissions/gapps-deny.xml", "etc/permissions/gapps-perm.xml",
                             "etc/sysconfig/gapps-google.xml", "priv-app/GmsCore/GmsCore.apk",
                             "priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
                             "priv-app/Phonesky/Phonesky.apk", "priv-app/Phonesky/lib/x86_64/libv.so"])
@@ -862,8 +862,8 @@ def selftest():
                                            "<unavailable-feature", "org.ex ample")))
             conf = open(os.path.join(w.out, "etc/sysconfig/gapps-google.xml")).read()
             check("allow-in-power-save in gapps-google.xml", '<allow-in-power-save package="org.example.gms"/>' in conf)
-            check("android.permission.Q in gapps-own.xml", "android.permission.Q" in
-                  open(os.path.join(w.out, "etc/permissions/gapps-own.xml")).read())
+            check("android.permission.Q in gapps-deny.xml", "android.permission.Q" in
+                  open(os.path.join(w.out, "etc/permissions/gapps-deny.xml")).read())
             n, _ = write_manifest(w.out)
             check("write_manifest(w.out)[0] == 7", n == 7)
             check("verify_dir(w.out) == []", verify_dir(w.out) == [])
