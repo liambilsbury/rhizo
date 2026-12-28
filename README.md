@@ -1,16 +1,18 @@
 # Rhizo
 
-Rhizo boots [stock Android GSI](https://source.android.com/docs/setup/build/gsi) on Linux using [SELinux namespaces](https://github.com/stephensmalley/selinux-kernel/tree/working-selinuxns), native HALs, and Linux namespaces.
+Rhizo runs Android on Linux without a virtual machine. It boots a stock [GSI](https://source.android.com/docs/setup/build/gsi) on the host kernel, using [SELinux namespaces](https://github.com/stephensmalley/selinux-kernel/tree/working-selinuxns) to enforce the Android policy separately from the host policy.
 
-Android runs unmodified with its full SELinux policy enforced at native speed.
+Rhizo consists of a vendor image with HALs for the host's devices and services, an extended SELinux namespace patch series, and kernel patches that confine binder, eBPF networking, and Wi-Fi to the Android namespaces. The original SELinux namespace series is by Stephen Smalley and others.
+
+The GSI image and platform SELinux policy are not changed. At boot, Rhizo replaces a few init and property files with edited copies.
 
 ### ...vs a container approach
 
-Container-based approaches typically run a patched Android that has to be ported to each new release. The framework, init and hardware services are modified to fit the container, and SELinux is relaxed or disabled. Rhizo leaves the GSI image and platform SELinux policy unmodified, keeping changes within its HALs and kernel.
+Container approaches typically use an Android image modified for the container, which has to be ported to each new release. Rhizo starts from a stock GSI and keeps most changes in the vendor image and kernel.
 
 ### ...vs a VM approach
 
-VM-based approaches typically virtualize graphics, audio, input, network and storage, costing memory and speed, and struggle where nested virtualization is needed... additionally, they lack desktop integration. Rhizo needs no virtualization as its HALs run on the host hardware.
+A virtual machine runs a second kernel and typically virtualizes graphics, audio, and input. Rhizo shares the host kernel, and the HALs use the host's devices and services.
 
 ## Architecture
 
@@ -46,8 +48,7 @@ Reboot into the Rhizo kernel, then:
 rhizo start
 ```
 
-Android 16 is the default. Android 17 is newer and recommended — its security patch level is 2026-06-05,
-against Android 16's 2025-12-05 — and switching to it is one command:
+Android 16 is the default. Android 17 is recommended for the newer security patches (2026-06-05, compared with 2025-12-05). To switch to Android 17:
 
 ```bash
 sudo rhizo gsi update --release a17
