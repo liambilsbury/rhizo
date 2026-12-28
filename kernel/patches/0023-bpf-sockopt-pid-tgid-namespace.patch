@@ -14,7 +14,7 @@ index ea10f6cfd6f..fb4c72c5e1e 100644
  };
  #endif
  
-+/* The current pid and tgid in the task's pid namespace. */
++/* Get the current pid and tgid in the task's pid namespace */
 +BPF_CALL_0(bpf_get_current_pid_tgid_vnr)
 +{
 +	struct task_struct *task = current;

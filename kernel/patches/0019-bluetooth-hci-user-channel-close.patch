@@ -2,7 +2,7 @@ diff --git a/net/bluetooth/hci_sock.c b/net/bluetooth/hci_sock.c
 index 0290dea081f..2d80e8fa5ea 100644
 --- a/net/bluetooth/hci_sock.c
 +++ b/net/bluetooth/hci_sock.c
-@@ -898,6 +898,43 @@ void hci_mgmt_chan_unregister(struct hci_mgmt_chan *c)
+@@ -898,6 +898,35 @@ void hci_mgmt_chan_unregister(struct hci_mgmt_chan *c)
  }
  EXPORT_SYMBOL(hci_mgmt_chan_unregister);
  
@@ -19,15 +19,7 @@ index 0290dea081f..2d80e8fa5ea 100644
 +	hci_dev_do_close(close->hdev);
 +}
 +
-+/* Close the device of a user channel being released. The close sends
-+ * commands to the controller, the driver's shutdown routine and a reset,
-+ * and waits for each interruptibly. A task exiting on a signal drops its
-+ * last socket reference from exit_task_work() with the signal still
-+ * pending, so every one of those waits would return -EINTR at once and
-+ * leave the controller as the user channel left it, scanning for
-+ * instance, until its next open fails to reset it. Run the close from a
-+ * worker then, and wait for it.
-+ */
++/* Close a user channel's device, using a worker if a signal is pending */
 +static void hci_sock_close_user_channel(struct hci_dev *hdev)
 +{
 +	struct hci_sock_close close = { .hdev = hdev };
@@ -46,7 +38,7 @@ index 0290dea081f..2d80e8fa5ea 100644
  static int hci_sock_release(struct socket *sock)
  {
  	struct sock *sk = sock->sk;
-@@ -950,7 +987,7 @@ static int hci_sock_release(struct socket *sock)
+@@ -950,7 +979,7 @@ static int hci_sock_release(struct socket *sock)
  			 * been complete and hdev will get released when we put
  			 * below.
  			 */

@@ -44,7 +44,7 @@ index 751f2a388..ddf2e274c 100644
  };
  
 +#ifdef CONFIG_CGROUP_BPF
-+/* A NULL ctx selects the loading task's netns: cg_skb runs in softirq. */
++/* Get the loading task's netns cookie for a NULL ctx */
 +BPF_CALL_1(bpf_get_netns_cookie_cg_skb, struct sk_buff *, skb)
 +{
 +	struct bpf_cg_run_ctx *run_ctx;

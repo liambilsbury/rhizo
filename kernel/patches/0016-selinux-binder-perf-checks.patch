@@ -6,7 +6,7 @@ index b3011ae79..4dc35aca3 100644
  	return rc;
  }
  
-+/* return the permissions of @tclass every ancestor decides on any object */
++/* return the permissions of @tclass checked in every ancestor */
 +static u32 selinux_global_perms(u16 tclass)
 +{
 +	switch (tclass) {
@@ -18,7 +18,7 @@ index b3011ae79..4dc35aca3 100644
 +	}
 +}
 +
-+/* return the part of @requested an ancestor of @subj decides on an object of @owner */
++/* return the permissions in @requested checked in ancestors of @subj */
 +static u32 ancestor_requested(const struct selinux_state *subj, u64 owner,
 +			      u16 tclass, u32 requested)
 +{
@@ -239,7 +239,7 @@ index 5e03fd90f..3b3601b29 100644
 +	return READ_ONCE(isec->owner_ns);
 +}
 +
- /* mark @isec as a genfs label each namespace may read differently */
+ /* mark @isec as having per-namespace genfs labels */
  static inline void isec_set_genfs_view(struct inode_security_struct *isec,
  				       bool genfs)
 @@ -2077,6 +2089,15 @@ static inline void isec_set_label_ns(struct inode_security_struct *isec,
@@ -334,7 +334,7 @@ index 5e03fd90f..3b3601b29 100644
  
  	perfsec = selinux_perf_event(event->security);
  	perfsec->sid = current_obj_sid();
-+	/* an inherited event belongs to its parent's opener */
++	/* use the parent event's owner for an inherited event */
 +	perfsec->owner = event->parent ?
 +		selinux_perf_event(event->parent->security)->owner :
 +		current_selinux_state->id;
@@ -374,7 +374,7 @@ index b92eeeae4..90eea9725 100644
  
 -int cred_has_extended_perms(const struct cred *cred, u32 tsid, u16 tclass,
 -			    u32 requested, u8 driver, u8 base_perm, u8 xperm,
-+/* the owner of an object every namespace decides, whoever made it */
++/* owner of an object checked in every namespace */
 +#define SELINUX_OWNER_GLOBAL 0
 +
 +int cred_has_extended_perms(const struct cred *cred, u32 tsid, u64 owner,
@@ -411,7 +411,7 @@ index 3fac17ec6..8ccb6b4d7 100644
 +++ b/security/selinux/include/objsec.h
 @@ -81,6 +81,7 @@ struct inode_security_struct {
  	u32 view_sid; /* label last checked for view_ns */
- 	u64 view_ns; /* namespace whose cred chain last got its views of view_sid */
+ 	u64 view_ns; /* namespace view_sid was last checked for */
  	u64 label_ns; /* namespace that set sid */
 +	u64 owner_ns; /* namespace that made an anon inode, else 0 */
  #endif

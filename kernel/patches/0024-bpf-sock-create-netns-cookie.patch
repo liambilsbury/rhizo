@@ -6,7 +6,7 @@ index 80a3b702a2d..716df27ddbe 100644
  	.arg1_type	= ARG_PTR_TO_CTX_OR_NULL,
  };
  
-+/* A NULL ctx selects the socket-creating task's network namespace. */
++/* Get the creating task's netns cookie for a NULL ctx */
 +BPF_CALL_1(bpf_get_netns_cookie_sock_create, struct sock *, ctx)
 +{
 +	if (ctx)

@@ -47,12 +47,9 @@ new file mode 100644
 index 00000000000..07f0baf559c
 --- /dev/null
 +++ b/drivers/android/ashmem.c
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,130 @@
 +// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * /dev/ashmem: the Android shared memory ioctl interface over shmem files,
-+ * for running Android userspace on a mainline kernel.
-+ */
++/* Android shared memory ioctl interface over shmem files */
 +
 +#include <linux/fs.h>
 +#include <linux/miscdevice.h>
@@ -71,7 +68,7 @@ index 00000000000..07f0baf559c
 +	char name[ASHMEM_NAME_LEN];
 +};
 +
-+/* Allocate an area with the default name and full protection. */
++/* Allocate an area with the default name and full protection */
 +static int ashmem_open(struct inode *inode, struct file *file)
 +{
 +	struct ashmem_area *asma;
@@ -86,7 +83,7 @@ index 00000000000..07f0baf559c
 +	return 0;
 +}
 +
-+/* Free the area and drop its backing file. */
++/* Free the area and drop its backing file */
 +static int ashmem_release(struct inode *inode, struct file *file)
 +{
 +	struct ashmem_area *asma = file->private_data;
@@ -97,7 +94,7 @@ index 00000000000..07f0baf559c
 +	return 0;
 +}
 +
-+/* Name and size the area once; pinning is accepted and never purges. */
++/* Handle the name, size, protection and pin ioctls */
 +static long ashmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 +{
 +	struct ashmem_area *asma = file->private_data;
@@ -148,7 +145,7 @@ index 00000000000..07f0baf559c
 +	}
 +}
 +
-+/* Map the backing file, refusing protections outside the area's mask. */
++/* Map the backing file within the area's protection mask */
 +static int ashmem_mmap(struct file *file, struct vm_area_struct *vma)
 +{
 +	struct ashmem_area *asma = file->private_data;

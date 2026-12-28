@@ -6,7 +6,7 @@ index b20baaa7e..5e521287f 100644
  	int reboot;	/* group exit code if this pidns was rebooted */
  	struct ns_common ns;
  	struct work_struct	work;
-+	/* Rhizo: set once the sandbox has booted; refuses later bpf(BPF_PROG_LOAD) */
++	/* BPF_PROG_LOAD is refused in this namespace */
 +	bool rhizo_bpf_load_sealed;
  } __randomize_layout;
  
@@ -26,19 +26,11 @@ index ba60a3756..c7dd2d10c 100644
  #include <linux/btf_ids.h>
  #include <linux/nsproxy.h>
  
-@@ -6365,6 +6369,23 @@ static int __sys_bpf(enum bpf_cmd cmd, bpfptr_t uattr, unsigned int size,
+@@ -6365,6 +6369,15 @@ static int __sys_bpf(enum bpf_cmd cmd, bpfptr_t uattr, unsigned int size,
  	if (err < 0)
  		return err;
  
-+	/*
-+	 * Rhizo: once a sandbox has booted, its pid namespace is sealed from
-+	 * outside (write-once, see rhizo_bpf_seal_write below). After that,
-+	 * refuse bpf(BPF_PROG_LOAD) in the sealed namespace and in any
-+	 * descendant of it -- the boot-time loaders (netbpfload, bpfloader,
-+	 * netd) have already run and nothing legitimate loads a program
-+	 * afterwards. Walking ancestors stops an unshared child pid namespace
-+	 * from dodging the seal. Costs nothing unless the command is a load.
-+	 */
++	/* refuse program loads in a sealed pid namespace and its descendants */
 +	if (cmd == BPF_PROG_LOAD) {
 +		struct pid_namespace *pidns;
 +
@@ -50,21 +42,11 @@ index ba60a3756..c7dd2d10c 100644
  	switch (cmd) {
  	case BPF_MAP_CREATE:
  		err = map_create(&attr, uattr, &attr_common, uattr_common, size_common);
-@@ -6512,6 +6533,66 @@ SYSCALL_DEFINE5(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
+@@ -6512,6 +6525,56 @@ SYSCALL_DEFINE5(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
  	return __sys_bpf(cmd, USER_BPFPTR(uattr), size, USER_BPFPTR(uattr_common), size_common);
  }
  
-+/*
-+ * Rhizo bpf(BPF_PROG_LOAD) seal.
-+ *
-+ * securityfs node /sys/kernel/security/rhizo/bpf_load_seal: a process holding
-+ * CAP_SYS_ADMIN in the initial user namespace (the Rhizo launcher, which lives
-+ * outside the sandbox pid namespace) writes the sandbox init's global pid once
-+ * the sandbox has booted. That seals the init's pid namespace against further
-+ * BPF_PROG_LOAD. It never un-seals, and a sandboxed root -- which cannot reach
-+ * this host securityfs node, and does not hold CAP_SYS_ADMIN in the initial
-+ * user namespace -- can neither clear nor forge it.
-+ */
++/* refuse BPF_PROG_LOAD in the pid namespace of the written pid */
 +static ssize_t rhizo_bpf_seal_write(struct file *file, const char __user *buf,
 +				    size_t count, loff_t *ppos)
 +{

@@ -26,7 +26,7 @@ index 765ef4673..7249786f9 100644
 +	return ns && state_is_below(ns, state) ? ns : NULL;
 +}
 +
-+/* return @sid with each namespace's transition from below @crsec's down to @dir's sb owner */
++/* return @sid with transition records down to the owner of @dir's superblock */
 +static u32 sid_with_sb_namespace(const struct cred_security_struct *crsec,
 +				 struct inode *dir, u32 dsid, u32 sid,
 +				 u16 tclass, const struct qstr *name)
@@ -38,7 +38,7 @@ index 765ef4673..7249786f9 100644
 +		if (!selinux_initialized(ns))
 +			continue;
 +		tsid = dsid;
-+		/* a parent this namespace has not labelled: its own label of the superblock */
++		/* use the superblock's label for an unlabeled parent */
 +		if (security_sid_for_state(tsid, ns) <= SECINITSID_NUM)
 +			tsid = sb_sid_for_state(ns, dir->i_sb);
 +		if (security_transition_sid(ns, crsec->sid, tsid, tclass, name,
@@ -50,7 +50,7 @@ index 765ef4673..7249786f9 100644
 +	return sid;
 +}
 +
- /* return @newsid with each level's unchanged view of an in-memory inode's @oldsid */
+ /* return @newsid with each level's record from @oldsid */
  static u32 relabel_sid(const struct inode *inode, u32 oldsid, u32 newsid)
  {
  	const struct cred_security_struct *crsec = selinux_cred(current_cred());
@@ -62,7 +62,7 @@ index 765ef4673..7249786f9 100644
  		return newsid;
 -	return sid_with_levels(crsec, newsid, level_previous_sid, &oldsid);
 +	newsid = sid_with_levels(crsec, newsid, level_previous_sid, &oldsid);
-+	/* each namespace from here down to the superblock's owner keeps its view too */
++	/* copy the old records down to the superblock's owner */
 +	for (ns = sb_namespace_below(inode->i_sb, crsec->state);
 +	     ns && ns != crsec->state; ns = ns->parent)
 +		if (selinux_initialized(ns) &&
@@ -73,12 +73,12 @@ index 765ef4673..7249786f9 100644
 +	return newsid;
  }
  
- /* return @sid with each ancestor of @state's transition from @task_sid to its own label of @sb */
+ /* return @sid with a transition record for each ancestor of @state */
 @@ -980,6 +1035,15 @@ static int bad_option(struct superblock_security_struct *sbsec, char flag,
  	return 0;
  }
  
-+/* mark @sbsec as set up below init, owned by the current namespace unless the host deferred it */
++/* set the current namespace as the owner of @sbsec */
 +static void sb_set_ns_state(struct superblock_security_struct *sbsec)
 +{
 +	sbsec->flags |= SE_SBNSLABEL;
@@ -103,7 +103,7 @@ index 765ef4673..7249786f9 100644
  	newsbsec->flags = oldsbsec->flags;
  	if (current_selinux_state != init_selinux_state)
  		newsbsec->flags |= SE_SBNSLABEL;
-+	/* a clone shares its source's owner */
++	/* copy the owner from the source superblock */
 +	if (oldsbsec->ns_state && !newsbsec->ns_state)
 +		WRITE_ONCE(newsbsec->ns_state,
 +			   get_selinux_state(oldsbsec->ns_state));
@@ -123,7 +123,7 @@ index 765ef4673..7249786f9 100644
 @@ -2487,9 +2555,10 @@ selinux_determine_inode_label(const struct cred_security_struct *crsec,
  		   crsec->create_sid) {
  		*_new_isid = security_sid_primary(crsec->create_sid);
- 		/* records the kernel built from the original caller's chain stay */
+ 		/* keep the records of a kernel-built create SID */
 -		if (*_new_isid != crsec->create_sid &&
 -		    sb_labels_by_transition(crsec, dir->i_sb)) {
 -			*_new_isid = crsec->create_sid;
@@ -138,9 +138,9 @@ index 765ef4673..7249786f9 100644
  			return rc;
  	}
  
--	/* each level labels an in-memory inode by its own transition */
+-	/* add each level's transition record to an in-memory inode */
 -	if (sb_labels_by_transition(crsec, dir->i_sb))
-+	/* each level labels an in-memory inode by its own transition, and so do namespaces below */
++	/* add transition records down to the superblock's owner */
 +	if (trans) {
  		*_new_isid = sid_with_levels(crsec, *_new_isid,
  					     level_transition_sid, &arg);
@@ -181,7 +181,7 @@ index 5fa843ced..3fac17ec6 100644
  	u32 creator_sid; /* SID of privileged process */
  	unsigned short behavior; /* labeling behavior */
  	unsigned short flags; /* which mount options were specified */
-+	struct selinux_state *ns_state; /* namespace below init that set it up */
++	struct selinux_state *ns_state; /* namespace that set up the superblock */
  	struct mutex lock;
  	struct list_head isec_head;
  	spinlock_t isec_lock;

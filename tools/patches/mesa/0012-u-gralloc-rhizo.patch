@@ -69,7 +69,7 @@
 +#define RHIZO_SLOT_PLANE_TABLE 17
 +#define RHIZO_PLANE_INTS 3 /* fd index, offset, stride */
 +#define RHIZO_MAX_PLANES 3
-+#define RHIZO_SLOT_META_FD 26 /* the shared-metadata fd, the handle's last, or -1 */
++#define RHIZO_SLOT_META_FD 26 /* shared-metadata fd, or -1 */
 +#define RHIZO_NUM_INTS 27
 +#define RHIZO_MAX_FDS (RHIZO_MAX_PLANES + 1)
 +
@@ -229,7 +229,7 @@
 +   case RHIZO_DS_RANGE_EXTENDED:
 +      out->sample_range = __DRI_YUV_FULL_RANGE;
 +      break;
-+   default: /* LIMITED, or unspecified: video's limited */
++   default: /* LIMITED or unspecified */
 +      break;
 +   }
 +}

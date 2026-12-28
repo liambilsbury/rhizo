@@ -155,7 +155,7 @@ index ec4522d0d..765ef4673 100644
 +				 bool may_sleep);
  static void sb_init_deferred(struct super_block *sb, bool may_wait);
  
-+/* return @isec once each namespace of the current cred has its own view of a genfs inode */
++/* return @isec with a genfs label for each namespace of the current cred */
 +static inline struct inode_security_struct *
 +isec_viewed(struct inode *inode, struct inode_security_struct *isec,
 +	    struct dentry *dentry, bool may_sleep)
@@ -214,7 +214,7 @@ index ec4522d0d..765ef4673 100644
  	return 0;
  }
  
-+/* return whether @sb's inodes take their labels from kernfs nodes that every mount shares */
++/* return whether @sb labels inodes from shared kernfs nodes */
 +static bool sb_kernfs_shared(const struct super_block *sb)
 +{
 +	return !strcmp(sb->s_type->name, "sysfs") ||
@@ -222,7 +222,7 @@ index ec4522d0d..765ef4673 100644
 +	       !strcmp(sb->s_type->name, "cgroup2");
 +}
 +
-+/* return whether @sb's inode labels come from genfs rules that can differ per namespace */
++/* return whether @sb has per-namespace genfs labels */
 +static bool sb_genfs_views(const struct super_block *sb)
 +{
 +	const struct superblock_security_struct *sbsec = selinux_superblock(sb);
@@ -240,7 +240,7 @@ index ec4522d0d..765ef4673 100644
 +	       READ_ONCE(state->policycap[POLICYDB_CAP_CGROUPSECLABEL]);
 +}
 +
-+/* replace @sid by a kernfs inode's stored label when @state defines it, or reads it as stock */
++/* replace @sid with a kernfs inode's stored label */
 +static int kernfs_xattr_view(struct selinux_state *state, struct inode *inode,
 +			     struct dentry *dentry, bool stock, u32 *sid)
 +{
@@ -256,7 +256,7 @@ index ec4522d0d..765ef4673 100644
 +	return rc;
 +}
 +
-+/* compute @state's label of a genfs inode at @dentry: path rule, or a kernfs label it defines */
++/* compute @state's label of the genfs inode at @dentry */
 +static int genfs_view_sid(struct selinux_state *state, struct inode *inode,
 +			  struct dentry *dentry, u16 sclass, u32 *sid)
 +{
@@ -264,7 +264,7 @@ index ec4522d0d..765ef4673 100644
 +	int rc;
 +
 +	*sid = sb_sid_for_state(state, inode->i_sb);
-+	/* a superblock without path rules labels every inode alike */
++	/* use the superblock's label without path rules */
 +	if (!(flags & SE_SBGENFS) ||
 +	    (S_ISLNK(inode->i_mode) &&
 +	     !selinux_policycap_genfs_seclabel_symlinks(state)))
@@ -283,14 +283,14 @@ index ec4522d0d..765ef4673 100644
 +	WRITE_ONCE(isec->label_ns, state->id);
 +}
 +
-+/* mark @isec as a genfs label each namespace may read differently */
++/* mark @isec as having per-namespace genfs labels */
 +static inline void isec_set_genfs_view(struct inode_security_struct *isec,
 +				       bool genfs)
 +{
 +	WRITE_ONCE(isec->genfs_view, genfs);
 +}
 +
-+/* give each namespace of the current cred its own label of a genfs inode another one labelled */
++/* add a genfs label for each namespace of the current cred */
 +static int inode_add_genfs_views(struct inode *inode, struct dentry *dentry,
 +				 bool may_sleep)
 +{
@@ -308,7 +308,7 @@ index ec4522d0d..765ef4673 100644
 +			  READ_ONCE(isec->view_sid) == sid &&
 +			  READ_ONCE(isec->view_gen) == gen))
 +		return 0;
-+	/* nothing to add unless a namespace other than the labeller has a policy */
++	/* look for another namespace with a policy */
 +	for (crsec = top; crsec && !any; crsec = crsec->parent_cred ?
 +			selinux_cred(crsec->parent_cred) : NULL)
 +		any = crsec->state->id != label_ns &&
@@ -322,7 +322,7 @@ index ec4522d0d..765ef4673 100644
 +			selinux_cred(crsec->parent_cred) : NULL) {
 +		struct selinux_state *state = crsec->state;
 +
-+		/* a namespace without a policy yet gets its view at its load's reset */
++		/* skip a namespace with no policy or an existing label */
 +		if (state->id == label_ns || !selinux_initialized(state) ||
 +		    security_sid_has_record(sid, state->id))
 +			continue;
@@ -435,12 +435,12 @@ index ec4522d0d..765ef4673 100644
 -					dput(dentry);
 -					goto out;
 -				}
--				/* below init, keep genfs over an undefined kernfs label */
+-				/* keep the genfs label over an undefined kernfs label */
 -				if (state == init_selinux_state ||
 -				    security_sid_defined(state, xsid))
 -					sid = xsid;
 -			}
-+			/* below the init namespace, keep genfs over an undefined kernfs label */
++			/* keep the genfs label over an undefined kernfs label */
 +			if (!rc && sb_kernfs_shared(sb))
 +				rc = kernfs_xattr_view(state, inode, dentry,
 +						       state == init_selinux_state,
@@ -482,7 +482,7 @@ index ec4522d0d..765ef4673 100644
  					   &newsid);
  	if (rc)
  		return rc;
-+	/* each ancestor checks a genfs node as it will read it */
++	/* add each ancestor's genfs label */
 +	if (sb_genfs_views(dir->i_sb))
 +		newsid = sid_with_genfs_views(crsec, dir, dentry, tclass, newsid);
  
@@ -529,7 +529,7 @@ index ec4522d0d..765ef4673 100644
 +	return false;
 +}
 +
-+/* check each ancestor that reads a stored kernfs label on @sb may create it there */
++/* check that each ancestor may store a kernfs label on @sb */
 +static int kernfs_ancestors_may_store(struct super_block *sb, void *arg)
 +{
 +	const struct superblock_security_struct *sbsec = selinux_superblock(sb);
@@ -537,7 +537,7 @@ index ec4522d0d..765ef4673 100644
 +	const struct cred_security_struct *crsec = st->crsec;
 +	int rc;
 +
-+	/* a superblock not set up, or a context mount, reads no stored label */
++	/* skip a superblock that reads no stored labels */
 +	if (!sb_kernfs_shared(sb) || !(sbsec->flags & SE_SBINITIALIZED) ||
 +	    (sbsec->flags & CONTEXT_MNT))
 +		return 0;
@@ -581,7 +581,7 @@ index ec4522d0d..765ef4673 100644
  			return rc;
  	}
  
-+	/* store no label an ancestor would read unchecked */
++	/* check a stored label in each ancestor that defines it */
 +	if (kernfs_ancestor_defines(crsec, newsid)) {
 +		struct kernfs_store st = {
 +			.crsec = crsec,
@@ -608,9 +608,9 @@ index e32f339fa..5fa843ced 100644
  	u16 sclass; /* security class of this object */
  	unsigned char initialized; /* initialization flag */
 +#ifdef CONFIG_SECURITY_SELINUX_NS
-+	unsigned char genfs_view; /* genfs label, which each namespace may read differently */
++	unsigned char genfs_view; /* set for a per-namespace genfs label */
 +	u32 view_sid; /* label last checked for view_ns */
-+	u64 view_ns; /* namespace whose cred chain last got its views of view_sid */
++	u64 view_ns; /* namespace view_sid was last checked for */
 +	u64 label_ns; /* namespace that set sid */
 +#endif
  	spinlock_t lock;

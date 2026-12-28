@@ -41,7 +41,7 @@ index 59e84532c..b3011ae79 100644
  				  requested, 0, avd);
 -	if (rc)
 +	if (rc) {
-+		/* no ancestor decided, so a cached entry may allow nothing below them */
++		/* cache no permissions before the ancestors are checked */
 +		if (crsec->parent_cred)
 +			*ancestors_allowed = 0;
  		return rc;
@@ -54,16 +54,16 @@ index 59e84532c..b3011ae79 100644
  		/* skip the all-allowed decision of an ancestor with no policy */
  		if (selinux_initialized(state)) {
 -			avd->allowed &= tmp_avd.allowed;
-+			/* the cache's permissive shortcut must not skip this namespace */
++			/* clear the flag that skips permissive checks */
 +			avd->flags &= ~AVD_FLAGS_NEVERAUDIT;
  			avd->auditallow |= tmp_avd.auditallow;
 -			avd->auditdeny |= tmp_avd.auditdeny & ~tmp_avd.allowed;
 -			avd->flags &= tmp_avd.flags;
-+			/* an ancestor that would deny this subject bounds what may be cached */
++			/* limit cached permissions to those an enforcing ancestor allows */
 +			if (enforcing_enabled(state) &&
 +			    !(tmp_avd.flags & AVD_FLAGS_PERMISSIVE))
 +				*ancestors_allowed &= tmp_avd.allowed;
-+			/* a denying ancestor audits itself; only an enforced denial fails */
++			/* audit a denial in the ancestor */
 +			if (requested & ~tmp_avd.allowed) {
 +				avc_audit(state, ssid, tsid, tclass, requested,
 +					  &tmp_avd, rc, ad);
@@ -92,7 +92,7 @@ index 2315df191..ec4522d0d 100644
  	perms = file_mask_to_av(inode->i_mode, mask);
  
  	rc = task_avdcache_search(tsec, isec, &avdc);
-+	/* a denial with ancestors above is decided again in every namespace */
++	/* recheck a cached denial in every namespace */
 +	if (likely(!rc) && unlikely(perms & ~avdc->avd.allowed) &&
 +	    selinux_cred(current_cred())->parent_cred)
 +		rc = -ENOENT;
@@ -116,7 +116,7 @@ index 2315df191..ec4522d0d 100644
 -		task_avdcache_update(tsec, isec, avdp);
 +						isec->sclass, perms, avdp, &ad,
 +						&ancestors_allowed);
-+		/* an enforcing ancestor's denial is audited by it and never cached */
++		/* skip auditing and caching an ancestor's denial */
 +		arc = (avdp->flags & AVD_FLAGS_UNCACHED) ? 0 : rc;
 +		if (!(avdp->flags & AVD_FLAGS_UNCACHED)) {
 +			struct av_decision cached = *avdp;
@@ -161,8 +161,8 @@ index cba2cd4ed..e9209382b 100644
  /* definitions of av_decision.flags */
  #define AVD_FLAGS_PERMISSIVE 0x0001
  #define AVD_FLAGS_NEVERAUDIT  0x0002
-+/* an ancestor namespace denied; the decision is not cached */
++/* uncached denial by an ancestor namespace */
 +#define AVD_FLAGS_UNCACHED    0x0004
  
- /* the byte that opens each namespace record after a context's NUL */
+ /* first byte of a namespace record */
  #define SELINUX_RECORD_MARK	((char)0x1f)

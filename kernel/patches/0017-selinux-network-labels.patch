@@ -108,11 +108,11 @@ index 7ad944c34..6e5d41ecb 100644
  	}
  
 -	rc = selinux_ss_netlbl_secattr_to_sid(state, secattr, &ss_outsid);
-+	/* NetLabel's cache is the init namespace's */
++	/* skip the NetLabel cache outside the init namespace */
 +	if (state != init_selinux_state) {
 +		struct netlbl_lsm_secattr own = *secattr;
 +
-+		/* refuse a cache hit without MLS attributes */
++		/* reject a cache hit without MLS attributes */
 +		if ((secattr->flags & NETLBL_SECATTR_CACHE) &&
 +		    !(secattr->flags & NETLBL_SECATTR_MLS_LVL))
 +			return -EIDRM;
@@ -169,7 +169,7 @@ index 3b3601b29..f7ef96a31 100644
 +	u16 port;
 +};
 +
-+/* give the port label @state's policy gives @arg */
++/* get @state's port label for @arg */
 +static int port_sid_in(struct selinux_state *state, const void *arg, u32 *sid)
 +{
 +	const struct port_key *k = arg;
@@ -182,7 +182,7 @@ index 3b3601b29..f7ef96a31 100644
 +	u16 family;
 +};
 +
-+/* give the node label @state's policy gives @arg */
++/* get @state's node label for @arg */
 +static int node_sid_in(struct selinux_state *state, const void *arg, u32 *sid)
 +{
 +	const struct node_key *k = arg;
@@ -195,7 +195,7 @@ index 3b3601b29..f7ef96a31 100644
 +	int ifindex;
 +};
 +
-+/* give the interface label @state's policy gives @arg */
++/* get @state's interface label for @arg */
 +static int netif_sid_in(struct selinux_state *state, const void *arg, u32 *sid)
 +{
 +	const struct netif_key *k = arg;
@@ -342,7 +342,7 @@ index 3b3601b29..f7ef96a31 100644
 +	u32 sid;
 +};
 +
-+/* give the peer label @state's policy gives the packet @arg */
++/* get @state's peer label for the packet @arg */
 +static int peer_sid_in(struct selinux_state *state, const void *arg, u32 *sid)
 +{
 +	const struct peer_key *k = arg;
@@ -354,7 +354,7 @@ index 3b3601b29..f7ef96a31 100644
 +	return selinux_skb_peerlbl_sid(k->skb, k->family, state, sid);
 +}
 +
-+/* give @state's label of the association peer @arg */
++/* get @state's label for the association peer @arg */
 +static int asoc_peer_sid_in(struct selinux_state *state, const void *arg,
 +			    u32 *sid)
 +{
@@ -459,7 +459,7 @@ index 3b3601b29..f7ef96a31 100644
  #endif
  
  #ifdef CONFIG_SECURITY_INFINIBAND
-+/* give the pkey label @state's policy gives @arg */
++/* get @state's pkey label for @arg */
 +static int pkey_sid_in(struct selinux_state *state, const void *arg, u32 *sid)
 +{
 +	const struct lsm_ibpkey_audit *k = arg;
@@ -467,7 +467,7 @@ index 3b3601b29..f7ef96a31 100644
 +	return sel_ib_pkey_sid(state, k->subnet_prefix, k->pkey, sid);
 +}
 +
-+/* give the end port label @state's policy gives @arg */
++/* get @state's end port label for @arg */
 +static int endport_sid_in(struct selinux_state *state, const void *arg,
 +			  u32 *sid)
 +{
@@ -548,7 +548,7 @@ index 3b3601b29..f7ef96a31 100644
  }
 -#endif
  
- /* ids of SELinux namespaces, never reused */
+ /* last assigned SELinux namespace id */
  static atomic64_t selinux_state_ids = ATOMIC64_INIT(0);
 @@ -9274,6 +9372,8 @@ int selinux_state_create(const struct cred *cred)
  	if (parent) {
@@ -563,7 +563,7 @@ index 3b3601b29..f7ef96a31 100644
  	do {
  		parent = state->parent;
  		global_sidtab_invalidate_state(state);
-+		/* drop the network labels this namespace's policy gave */
++		/* flush this namespace's network labels */
 +		sel_netif_flush(state);
 +		sel_netnode_flush(state);
 +		sel_netport_flush(state);
@@ -746,7 +746,7 @@ index 90eea9725..70934c3a7 100644
  			u16 tclass, u32 requested,
  			struct common_audit_data *ad);
  
-+/* give the SID @state's own policy gives the object @arg names */
++/* get @state's SID for the object @arg */
 +typedef int (*object_sid_fn)(struct selinux_state *state, const void *arg,
 +			     u32 *sid);
 +
@@ -1069,7 +1069,7 @@ index 06ce45f62..3cda83442 100644
 +	u32 sid;
 +};
 +
-+/* give the packet label @state's policy gives the NetLabel attributes @arg */
++/* get @state's packet label for the NetLabel attributes @arg */
 +static int nlbl_peer_sid_in(struct selinux_state *state, const void *arg,
 +			    u32 *sid)
 +{

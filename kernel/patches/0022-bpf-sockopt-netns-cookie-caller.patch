@@ -14,7 +14,7 @@ index 876f6a81a9b..ea10f6cfd6f 100644
  };
  
  #ifdef CONFIG_NET
-+/* A NULL ctx selects the calling task's network namespace. */
++/* Get the calling task's netns cookie for a NULL ctx */
  BPF_CALL_1(bpf_get_netns_cookie_sockopt, struct bpf_sockopt_kern *, ctx)
  {
 -	const struct net *net = ctx ? sock_net(ctx->sk) : &init_net;

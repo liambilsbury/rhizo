@@ -5,7 +5,7 @@
        &vctx->shader_bindings[shader];
  
 +   if (index == 0) {
-+      /* virglrenderer reads constant slot 0 as inline constants */
++      /* keep constant slot 0 for inline constants */
 +      pipe_resource_reference(&binding->inline_ubo0.buffer, NULL);
 +      if (buf && buf->buffer) {
 +         binding->inline_ubo0 = *buf;

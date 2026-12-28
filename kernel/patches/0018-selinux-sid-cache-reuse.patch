@@ -23,7 +23,7 @@ index 6e5d41ecb..ab9c7e855 100644
  			u32 cached = READ_ONCE(cache->ss_sid[i]);
  
 -			if (cached) {
-+			/* a slot rewritten after the state load may hold the next owner's SID */
++			/* check that the slot was not rewritten after the state load */
 +			if (cached && !read_seqcount_retry(&entry->ss_seq, seq)) {
  				*ss_sid = cached;
  				rcu_read_unlock();
@@ -60,7 +60,7 @@ index 59985d366..15836c379 100644
  	u32 ss_sid;
  	struct selinux_state *state;
  #if CONFIG_SECURITY_SELINUX_SS_SID_CACHE_SIZE > 0
-+	seqcount_spinlock_t ss_seq; /* bumped by every cache slot write */
++	seqcount_spinlock_t ss_seq; /* sequence count of cache slot writes */
  	struct sidtab_ss_sid_cache ss_sid_cache;
  #endif
  #endif

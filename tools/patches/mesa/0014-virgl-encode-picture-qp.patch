@@ -4,7 +4,7 @@
      ITEM_SET(vh264, h264, quant_i_frames);
      ITEM_SET(vh264, h264, quant_p_frames);
      ITEM_SET(vh264, h264, quant_b_frames);
-+    /* virglrenderer encodes every picture at quant_i_frames */
++    /* send the picture type's QP in quant_i_frames */
 +    if (h264->picture_type == PIPE_H2645_ENC_PICTURE_TYPE_P)
 +        vh264->quant_i_frames = h264->quant_p_frames;
 +    else if (h264->picture_type == PIPE_H2645_ENC_PICTURE_TYPE_B)

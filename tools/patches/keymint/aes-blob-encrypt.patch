@@ -194,7 +194,7 @@
      if (error == KM_ERROR_OK) LOG_D("Parsed an old keymaster1 software key");
      if (error != KM_ERROR_INVALID_KEY_BLOB) return constructKey();
  
-+    // Maybe it's encrypted with the Rhizo master key.
++    // Try the Rhizo master key
 +    error = ParseRhizoEncryptedBlob(blob, hidden, &key_material, &hw_enforced, &sw_enforced);
 +    if (error == KM_ERROR_OK) LOG_D("Parsed a Rhizo AES-GCM-wrapped software key");
 +    if (error != KM_ERROR_INVALID_KEY_BLOB) return constructKey();

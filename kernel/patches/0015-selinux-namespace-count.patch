@@ -14,7 +14,7 @@ index 7249786f9..5e03fd90f 100644
 +}
 +#endif
 +
- /* ids of SELinux namespaces, never reused */
+ /* last assigned SELinux namespace id */
  static atomic64_t selinux_state_ids = ATOMIC64_INIT(0);
  
 diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h

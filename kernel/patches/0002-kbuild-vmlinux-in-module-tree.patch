@@ -6,7 +6,7 @@ index f12e1ffe409..c7ecbfa1918 100755
  	fi
  } | tar -c -f - -T - | tar -xf - -C "${destdir}"
  
-+# Modules that read struct layouts from the kernel's BTF need vmlinux, kept without its debug info.
++# Copy vmlinux without debug info for its BTF
 +if [ -f vmlinux ]; then
 +	"${STRIP:-strip}" --strip-debug -o "${destdir}/vmlinux" vmlinux
 +fi
