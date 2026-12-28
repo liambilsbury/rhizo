@@ -2,7 +2,7 @@
 
 Rhizo runs Android on Linux without a virtual machine. It boots a stock [GSI](https://source.android.com/docs/setup/build/gsi) on the host kernel, using [SELinux namespaces](https://github.com/stephensmalley/selinux-kernel/tree/working-selinuxns) to enforce the Android policy separately from the host policy.
 
-Rhizo consists of a vendor image with HALs for the host's devices and services, an extended SELinux namespace patch series, and kernel patches that confine binder, eBPF networking, and Wi-Fi to the Android namespaces. The original SELinux namespace series is by Stephen Smalley and others.
+Rhizo consists of a vendor image with [HALs](src/android/hal/) for the host's devices and services, an extended SELinux namespace patch series, and [kernel patches](kernel/patches/) that confine binder, eBPF networking, and Wi-Fi to the Android namespaces. The original SELinux namespace series is by Stephen Smalley and others.
 
 The GSI image and platform SELinux policy are not changed. At boot, Rhizo replaces a few init and property files with edited copies.
 
